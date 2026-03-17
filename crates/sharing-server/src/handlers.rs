@@ -195,6 +195,121 @@ pub async fn list_dir(
     )
 }
 
+/// 获取服务端运行平台（OS-架构），用于「我也想要 Sharing」功能
+pub async fn platform() -> impl IntoResponse {
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    axum::Json(serde_json::json!({ "os": os, "arch": arch, "platform": format!("{}-{}", os, arch) }))
+}
+
+/// 下载 Sharing 程序
+/// 仅当请求方与服务端系统及架构一致时返回可执行文件
+pub async fn download_sharing(
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let server_os = std::env::consts::OS;
+    let server_arch = std::env::consts::ARCH;
+
+    // 从 User-Agent 解析客户端平台
+    let ua = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    let (client_os, client_arch) = parse_user_agent_platform(ua);
+    let client_platform = format!("{}-{}", client_os, client_arch);
+
+    if client_os != server_os || client_arch != server_arch {
+        return (
+            StatusCode::BAD_REQUEST,
+            axum::Json(serde_json::json!({
+                "error": "平台不一致，无法传输",
+                "server": format!("{}-{}", server_os, server_arch),
+                "client": client_platform,
+            })),
+        )
+            .into_response();
+    }
+
+    let exe_path = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(_) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                axum::Json(serde_json::json!({"error": "无法获取程序路径"})),
+            )
+                .into_response()
+        }
+    };
+
+    if !exe_path.exists() {
+        return (
+            StatusCode::NOT_FOUND,
+            axum::Json(serde_json::json!({"error": "程序文件不存在"})),
+        )
+            .into_response();
+    }
+
+    let filename = exe_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Sharing");
+
+    match tokio::fs::read(&exe_path).await {
+        Ok(data) => {
+            let mut res = Response::new(Body::from(data));
+            res.headers_mut().insert(
+                header::CONTENT_TYPE,
+                "application/octet-stream".parse().unwrap(),
+            );
+            res.headers_mut().insert(
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", filename)
+                    .parse()
+                    .unwrap(),
+            );
+            res
+        }
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(serde_json::json!({"error": "无法读取程序文件"})),
+        )
+            .into_response(),
+    }
+}
+
+/// 从 User-Agent 解析客户端 OS 与架构
+fn parse_user_agent_platform(ua: &str) -> (String, String) {
+    let ua_lower = ua.to_lowercase();
+    let os = if ua_lower.contains("windows") || ua_lower.contains("win32") {
+        "windows"
+    } else if ua_lower.contains("macintosh") || ua_lower.contains("mac os") {
+        "macos"
+    } else if ua_lower.contains("linux") {
+        "linux"
+    } else {
+        return ("unknown".to_string(), "unknown".to_string());
+    };
+
+    let arch = if ua_lower.contains("x64") || ua_lower.contains("x86_64") || ua_lower.contains("win64") || ua_lower.contains("wow64") {
+        "x86_64"
+    } else if ua_lower.contains("aarch64") || ua_lower.contains("arm64") {
+        "aarch64"
+    } else if ua_lower.contains("x86") || ua_lower.contains("i686") {
+        "x86"
+    } else if os == "windows" || os == "linux" {
+        // 默认假设 64 位
+        "x86_64"
+    } else if os == "macos" {
+        // Intel Mac 或 Apple Silicon，难以从 UA 区分，默认 x86_64（Intel）
+        "x86_64"
+    } else {
+        "unknown"
+    };
+
+    (os.to_string(), arch.to_string())
+}
+
 /// 文件下载 API
 pub async fn serve_file(
     State(state): State<ServerState>,

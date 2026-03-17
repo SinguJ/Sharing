@@ -142,3 +142,22 @@ body {
 .root-selector a:hover {
     text-decoration: underline;
 }
+
+/* 「我也想要 Sharing」按钮 */
+.want-sharing {
+    margin-top: 1rem;
+}
+
+.want-sharing button {
+    background: #0f3460;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+
+.want-sharing button:hover {
+    background: #1a4a7a;
+}

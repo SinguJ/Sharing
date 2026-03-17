@@ -128,6 +128,69 @@ async function navigate(path) {
 document.getElementById('btnRefresh')?.addEventListener('click', () => navigate(currentPath));
 
 /**
+ * 从 User-Agent 解析客户端平台（与后端 parse_user_agent_platform 逻辑一致）
+ */
+function detectClientPlatform() {
+    const ua = navigator.userAgent.toLowerCase();
+    let os = 'unknown';
+    if (ua.includes('windows') || ua.includes('win32')) os = 'windows';
+    else if (ua.includes('macintosh') || ua.includes('mac os')) os = 'macos';
+    else if (ua.includes('linux')) os = 'linux';
+
+    let arch = 'unknown';
+    if (ua.includes('x64') || ua.includes('x86_64') || ua.includes('win64') || ua.includes('wow64'))
+        arch = 'x86_64';
+    else if (ua.includes('aarch64') || ua.includes('arm64')) arch = 'aarch64';
+    else if (ua.includes('x86') || ua.includes('i686')) arch = 'x86';
+    else if (os !== 'unknown') arch = os === 'macos' ? 'x86_64' : 'x86_64';
+
+    return { os, arch };
+}
+
+/**
+ * 检查平台是否一致，若一致则显示「我也想要 Sharing」按钮
+ */
+async function initWantSharingButton() {
+    const btn = document.getElementById('btnWantSharing');
+    if (!btn) return;
+    try {
+        const res = await fetch('/api/platform');
+        const server = await res.json();
+        const client = detectClientPlatform();
+        if (server.os === client.os && server.arch === client.arch) {
+            btn.style.display = 'inline-block';
+            btn.onclick = async () => {
+                btn.disabled = true;
+                try {
+                    const r = await fetch('/api/download-sharing');
+                    const blob = await r.blob();
+                    if (!r.ok) {
+                        const err = await blob.text();
+                        const j = JSON.parse(err);
+                        alert(j.error || '下载失败');
+                        return;
+                    }
+                    const cd = r.headers.get('Content-Disposition');
+                    const m = cd && cd.match(/filename="?([^";\n]+)"?/);
+                    const filename = m ? m[1] : 'Sharing';
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = filename;
+                    a.click();
+                    URL.revokeObjectURL(a.href);
+                } catch (e) {
+                    alert('下载失败: ' + e.message);
+                } finally {
+                    btn.disabled = false;
+                }
+            };
+        }
+    } catch {
+        // 静默失败，不显示按钮
+    }
+}
+
+/**
  * 初始化：获取根目录列表，若有多个则显示选择器
  */
 async function init() {
