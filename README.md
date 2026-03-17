@@ -17,12 +17,19 @@
 ## 快速开始
 
 ```bash
-# 开发模式运行管理端
-cd crates/sharing-manager && cargo tauri dev
+# 开发模式运行管理端（推荐）
+cd crates/sharing-manager/src-tauri && cargo tauri dev
 
-# 仅运行 HTTP 服务（CLI）
+# 仅运行 HTTP 服务（CLI，需先配置共享目录）
 cargo run -p sharing-server
 ```
+
+## 使用说明
+
+1. 启动管理端后，在配置中添加共享目录（JSON 格式，如 `[{"path":"D:/Share","alias":"我的共享","enabled":true}]`）
+2. 保存配置后点击「启动服务」
+3. 双击系统托盘图标可打开/显示管理窗口
+4. 在局域网内其他设备访问显示的分享链接即可浏览文件
 
 ## 项目结构
 
