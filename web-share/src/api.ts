@@ -156,6 +156,26 @@ export async function moveEntry(
   return { ok: !!data.ok }
 }
 
+/** 文件检索（基于索引，支持文件名、扩展名筛选） */
+export async function fetchSearch(
+  root: string,
+  q?: string | null,
+  ext?: string | null
+): Promise<{ entries: DirEntry[] }> {
+  const params = new URLSearchParams({ root: String(root) })
+  if (q?.trim()) params.set('q', q.trim())
+  if (ext?.trim()) params.set('ext', ext.trim())
+  const res = await fetch(`/api/search?${params}`, { credentials: 'include' })
+  if (res.status === 403) {
+    const body = await res.json().catch(() => ({}))
+    if (body.require_code) {
+      throw new Error('ACCESS_CODE_REQUIRED')
+    }
+  }
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 /** 目录上传（ZIP 文件） */
 export async function uploadDir(
   root: string,

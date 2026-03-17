@@ -14,6 +14,7 @@ use tower_http::cors::CorsLayer;
 
 use crate::file_ops_handler::{delete_file, move_file, rename_file, serve_preview};
 use crate::handlers::{download_sharing, list_dir, list_roots, platform, serve_file, ServerState};
+use crate::search_handler::search;
 use crate::upload_handler::{upload_dir, upload_file};
 use crate::zip_handler::serve_zip;
 use sharing_core::Config;
@@ -38,6 +39,7 @@ pub fn create_router(config: Config) -> Router {
         .route("/api/rename", post(rename_file))
         .route("/api/move", post(move_file))
         .route("/api/preview", get(serve_preview))
+        .route("/api/search", get(search))
         .route("/api/platform", get(platform))
         .route("/api/download-sharing", get(download_sharing))
         .route("/", get(redirect_to_share))

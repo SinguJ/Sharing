@@ -2,6 +2,23 @@
   <div class="file-browser">
     <div class="toolbar">
       <Breadcrumb :model="breadcrumbItems" />
+      <div v-if="currentRoot" class="search-bar">
+        <span class="p-input-icon-left">
+          <i class="pi pi-search" />
+          <InputText
+            v-model="searchQuery"
+            placeholder="搜索文件名…"
+            class="search-input"
+            @input="debouncedSearch"
+          />
+        </span>
+        <InputText
+          v-model="searchExt"
+          placeholder="扩展名，如 jpg,png"
+          class="ext-input"
+          @input="debouncedSearch"
+        />
+      </div>
       <div class="toolbar-actions">
         <Button
           icon="pi pi-upload"
@@ -152,6 +169,7 @@ import type { RootInfo, DirEntry } from '../api'
 import {
   fetchRoots,
   fetchList,
+  fetchSearch,
   fileUrl,
   zipUrl,
   previewUrl,
@@ -176,6 +194,43 @@ let accessCodeRetry: (() => void) | null = null
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const dirInputRef = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
+const searchQuery = ref('')
+const searchExt = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 防抖执行检索：有搜索词时调用 fetchSearch，否则恢复目录列表 */
+function debouncedSearch() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(runSearch, 350)
+}
+
+async function runSearch() {
+  searchTimer = null
+  if (!currentRoot.value) return
+  const q = searchQuery.value.trim()
+  const ext = searchExt.value.trim()
+  if (!q && !ext) {
+    await loadList()
+    return
+  }
+  loading.value = true
+  error.value = ''
+  try {
+    const data = await fetchSearch(currentRoot.value, q || undefined, ext || undefined)
+    entries.value = data.entries
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e)
+    if (msg === 'ACCESS_CODE_REQUIRED') {
+      accessCodeVisible.value = true
+      accessCodeInput.value = ''
+      accessCodeRetry = () => runSearch()
+    } else {
+      error.value = '检索失败: ' + msg
+    }
+  } finally {
+    loading.value = false
+  }
+}
 
 const currentPath = computed(() => {
   const p = route.params.pathMatch
@@ -361,10 +416,16 @@ async function downloadSharing() {
   }
 }
 
+// 切换目录或路径时：有搜索词则执行检索，否则加载目录列表
 watch(
   [currentRoot, currentPath],
   () => {
-    if (currentRoot.value) loadList()
+    if (!currentRoot.value) return
+    if (searchQuery.value.trim() || searchExt.value.trim()) {
+      runSearch()
+    } else {
+      loadList()
+    }
   },
   { immediate: false }
 )
@@ -398,6 +459,22 @@ onMounted(async () => {
   margin-bottom: 1rem;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.search-bar .search-input {
+  width: 180px;
+  padding: 0.35rem 0.5rem 0.35rem 2rem;
+}
+
+.search-bar .ext-input {
+  width: 120px;
+  padding: 0.35rem 0.5rem;
 }
 
 .toolbar-actions {

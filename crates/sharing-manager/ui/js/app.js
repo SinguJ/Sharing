@@ -656,10 +656,45 @@ async function openShareUrl() {
   }
 }
 
+/** 索引构建防抖定时器（界面后台/最小化/托盘时触发） */
+let indexBuildTimer = null;
+
+/** 当界面变为隐藏时，防抖 2 秒后构建索引 */
+function scheduleIndexBuild() {
+  if (indexBuildTimer) clearTimeout(indexBuildTimer);
+  indexBuildTimer = setTimeout(async () => {
+    indexBuildTimer = null;
+    const invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      await invoke('build_index');
+    } catch (e) {
+      console.warn('索引构建失败:', e);
+    }
+  }, 2000);
+}
+
+/** 取消待执行的索引构建 */
+function cancelIndexBuild() {
+  if (indexBuildTimer) {
+    clearTimeout(indexBuildTimer);
+    indexBuildTimer = null;
+  }
+}
+
 // 初始化
 document.addEventListener('DOMContentLoaded', () => {
   loadConfig();
   refreshStatus();
+
+  // 界面后台/最小化/托盘时，防抖后构建索引
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      scheduleIndexBuild();
+    } else {
+      cancelIndexBuild();
+    }
+  });
 
   document.getElementById('btn-refresh').addEventListener('click', refreshStatus);
   document.getElementById('btn-save').addEventListener('click', saveConfig);

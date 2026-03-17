@@ -4,10 +4,13 @@
 
 mod file_ops_handler;
 mod handlers;
+mod index;
 mod routes;
+mod search_handler;
 mod upload_handler;
 mod zip_handler;
 
+pub use index::{build_index, load_index, search_index, IndexEntry};
 pub use zip_handler::clear_zip_cache;
 
 pub use routes::create_router;

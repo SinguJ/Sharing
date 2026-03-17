@@ -119,3 +119,13 @@ pub async fn open_file_dialog(app: tauri::AppHandle) -> Result<Option<String>, S
 pub fn clear_zip_cache() -> Result<(), String> {
     sharing_server::clear_zip_cache().map_err(|e| e.to_string())
 }
+
+/// 构建共享目录索引
+///
+/// 遍历所有启用的共享目录及目录型虚拟挂载，写入缓存目录。
+/// 管理端在界面后台/最小化/托盘时（带防抖）调用。
+#[tauri::command]
+pub fn build_index() -> Result<(), String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    sharing_server::build_index(&config).map_err(|e| e.to_string())
+}

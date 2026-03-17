@@ -25,6 +25,7 @@ fn main() {
             sharing_manager::open_folder_dialog,
             sharing_manager::open_file_dialog,
             sharing_manager::clear_zip_cache,
+            sharing_manager::build_index,
         ])
         // 系统托盘与窗口逻辑
         .setup(|app| {
