@@ -35,8 +35,8 @@ pub async fn start_server() -> Result<String, String> {
 
     let config = Config::load().map_err(|e| e.to_string())?;
 
-    if config.shared_dirs.is_empty() {
-        return Err("请先添加至少一个共享目录".to_string());
+    if config.shared_dirs.is_empty() && config.virtual_mounts.is_empty() {
+        return Err("请先添加至少一个共享目录或虚拟挂载".to_string());
     }
 
     let addr = format!("{}:{}", config.server.host, config.server.port);
@@ -99,11 +99,17 @@ pub fn get_local_ip() -> Result<String, String> {
 }
 
 /// 打开文件夹选择对话框
-///
-/// 返回用户选择的目录路径，取消时返回 None
 #[tauri::command]
 pub async fn open_folder_dialog(app: tauri::AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let path = app.dialog().file().blocking_pick_folder();
+    Ok(path.map(|p| p.to_string()))
+}
+
+/// 打开文件选择对话框（用于虚拟挂载单个文件）
+#[tauri::command]
+pub async fn open_file_dialog(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let path = app.dialog().file().blocking_pick_file();
     Ok(path.map(|p| p.to_string()))
 }

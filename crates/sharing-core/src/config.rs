@@ -43,6 +43,21 @@ fn default_true() -> bool {
     true
 }
 
+/// 虚拟文件系统挂载：将本地文件/目录映射到虚拟路径
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VirtualMount {
+    /// 虚拟路径（如 "/docs"），在共享根下显示的名称取自最后一段
+    pub virtual_path: String,
+    /// 本地真实路径（文件或目录）
+    #[serde(with = "path_serde")]
+    pub real_path: PathBuf,
+    /// 显示别名（可选），不填则用 virtual_path 最后一段
+    pub alias: Option<String>,
+    /// 是否启用
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
 /// 服务配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerConfig {
@@ -85,6 +100,9 @@ pub struct Config {
     /// 共享目录列表
     #[serde(default)]
     pub shared_dirs: Vec<SharedDir>,
+    /// 虚拟文件系统挂载列表
+    #[serde(default)]
+    pub virtual_mounts: Vec<VirtualMount>,
     /// 服务配置
     #[serde(default)]
     pub server: ServerConfig,
@@ -97,6 +115,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             shared_dirs: Vec::new(),
+            virtual_mounts: Vec::new(),
             server: ServerConfig::default(),
             access: AccessConfig::default(),
         }

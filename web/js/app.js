@@ -209,7 +209,7 @@ async function init() {
         rootList.innerHTML = roots
             .map(
                 (r) =>
-                    `<li><a href="#" data-root="${r.index}">${escapeHtml(r.alias || '目录 ' + r.index)}</a></li>`
+                    `<li><a href="#" data-root="${r.id ?? r.index}">${escapeHtml(r.alias || '目录 ' + (r.id ?? r.index))}</a></li>`
             )
             .join('');
         rootList.querySelectorAll('a').forEach((a) => {
@@ -225,7 +225,7 @@ async function init() {
         return;
     }
 
-    currentRoot = String(roots[0].index);
+    currentRoot = String(roots[0].id ?? roots[0].index);
     const hash = window.location.hash.slice(1);
     const path = hash ? decodeURIComponent(hash) : '';
     currentPath = path;

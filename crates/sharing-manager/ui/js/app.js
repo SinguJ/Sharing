@@ -11,6 +11,9 @@ function getInvoke() {
 /** 共享目录数据（内存中的列表） */
 let sharedDirs = [];
 
+/** 虚拟挂载数据 */
+let virtualMounts = [];
+
 /** 获取完整分享链接（用本机 IP 替换 0.0.0.0） */
 function getShareUrl(status, localIp) {
   if (!status.running || !localIp) return null;
@@ -106,6 +109,58 @@ function renderDirList() {
   });
 }
 
+/** 渲染虚拟挂载列表 */
+function renderVirtList() {
+  const container = document.getElementById('virt-list');
+  if (!container) return;
+  container.innerHTML = '';
+
+  if (virtualMounts.length === 0) {
+    container.innerHTML = '<p class="dir-empty">暂无虚拟挂载，可将本地文件/目录挂载到虚拟路径</p>';
+    return;
+  }
+
+  virtualMounts.forEach((v, index) => {
+    const item = document.createElement('div');
+    item.className = 'dir-item virt-item';
+    item.dataset.index = index;
+    item.innerHTML = `
+      <input type="checkbox" class="virt-enabled" ${v.enabled ? 'checked' : ''} data-index="${index}" title="启用">
+      <input type="text" class="virt-path-input" placeholder="/虚拟路径" value="${escapeHtml(v.virtual_path || '')}" data-index="${index}" style="width:100px">
+      <span class="path" title="${escapeHtml(v.real_path)}">→ ${escapeHtml(v.real_path)}</span>
+      <input type="text" class="virt-alias-input" placeholder="别名" value="${escapeHtml(v.alias || '')}" data-index="${index}" style="width:80px">
+      <button type="button" class="btn-browse virt-browse" data-index="${index}" title="更换">浏览</button>
+      <button type="button" class="btn-remove" data-index="${index}" title="移除">移除</button>
+    `;
+    container.appendChild(item);
+  });
+
+  container.querySelectorAll('.virt-enabled').forEach((cb) => {
+    cb.addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.index, 10);
+      virtualMounts[i].enabled = e.target.checked;
+    });
+  });
+  container.querySelectorAll('.virt-path-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.index, 10);
+      virtualMounts[i].virtual_path = e.target.value.trim() || '/';
+    });
+  });
+  container.querySelectorAll('.virt-alias-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.index, 10);
+      virtualMounts[i].alias = e.target.value.trim() || null;
+    });
+  });
+  container.querySelectorAll('.virt-browse').forEach((btn) => {
+    btn.addEventListener('click', () => browseVirt(parseInt(btn.dataset.index, 10)));
+  });
+  container.querySelectorAll('.virt-item .btn-remove').forEach((btn) => {
+    btn.addEventListener('click', () => removeVirt(parseInt(btn.dataset.index, 10)));
+  });
+}
+
 function escapeHtml(s) {
   if (!s) return '';
   const div = document.createElement('div');
@@ -128,7 +183,14 @@ async function loadConfig() {
       alias: d.alias || null,
       enabled: d.enabled !== false,
     }));
+    virtualMounts = (config.virtual_mounts ?? []).map((v) => ({
+      virtual_path: v.virtual_path || '/',
+      real_path: typeof v.real_path === 'string' ? v.real_path : (v.real_path?.toString?.() || ''),
+      alias: v.alias || null,
+      enabled: v.enabled !== false,
+    }));
     renderDirList();
+    renderVirtList();
   } catch (e) {
     console.error('加载配置失败:', e);
   }
@@ -149,11 +211,26 @@ async function saveConfig() {
   const port = parseInt(document.getElementById('config-port').value, 10) || 8080;
   const allowHidden = document.getElementById('config-allow-hidden').checked;
 
+  document.querySelectorAll('.virt-path-input').forEach((input) => {
+    const i = parseInt(input.dataset.index, 10);
+    if (virtualMounts[i]) virtualMounts[i].virtual_path = input.value.trim() || '/';
+  });
+  document.querySelectorAll('.virt-alias-input').forEach((input) => {
+    const i = parseInt(input.dataset.index, 10);
+    if (virtualMounts[i]) virtualMounts[i].alias = input.value.trim() || null;
+  });
+
   const config = {
     shared_dirs: sharedDirs.map((d) => ({
       path: d.path,
       alias: d.alias,
       enabled: d.enabled,
+    })),
+    virtual_mounts: virtualMounts.map((v) => ({
+      virtual_path: v.virtual_path,
+      real_path: v.real_path,
+      alias: v.alias,
+      enabled: v.enabled,
     })),
     server: {
       host,
@@ -204,6 +281,66 @@ async function browseDir(index) {
 function removeDir(index) {
   sharedDirs.splice(index, 1);
   renderDirList();
+}
+
+/** 添加虚拟挂载（目录） */
+async function addVirtDir() {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  try {
+    const path = await invoke('open_folder_dialog');
+    if (!path) return;
+    const name = path.replace(/^.*[/\\]/, '') || 'virt';
+    virtualMounts.push({
+      virtual_path: '/' + name,
+      real_path: path,
+      alias: null,
+      enabled: true,
+    });
+    renderVirtList();
+  } catch (e) {
+    alert('选择目录失败: ' + String(e));
+  }
+}
+
+/** 添加虚拟挂载（文件） */
+async function addVirtFile() {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  try {
+    const path = await invoke('open_file_dialog');
+    if (!path) return;
+    const name = path.replace(/^.*[/\\]/, '') || 'file';
+    virtualMounts.push({
+      virtual_path: '/' + name,
+      real_path: path,
+      alias: null,
+      enabled: true,
+    });
+    renderVirtList();
+  } catch (e) {
+    alert('选择文件失败: ' + String(e));
+  }
+}
+
+/** 更换虚拟挂载的真实路径 */
+async function browseVirt(index) {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  try {
+    const path = await invoke('open_folder_dialog');
+    if (!path) return;
+    virtualMounts[index].real_path = path;
+    renderVirtList();
+  } catch (e) {
+    alert('选择失败: ' + String(e));
+  }
+}
+
+/** 移除虚拟挂载 */
+function removeVirt(index) {
+  virtualMounts.splice(index, 1);
+  renderVirtList();
 }
 
 /** 启动服务 */
@@ -277,4 +414,6 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-copy')?.addEventListener('click', copyShareUrl);
   document.getElementById('btn-open')?.addEventListener('click', openShareUrl);
   document.getElementById('btn-add-dir')?.addEventListener('click', addSharedDir);
+  document.getElementById('btn-add-virt-dir')?.addEventListener('click', addVirtDir);
+  document.getElementById('btn-add-virt-file')?.addEventListener('click', addVirtFile);
 });

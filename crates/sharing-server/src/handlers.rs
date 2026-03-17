@@ -9,7 +9,7 @@ use axum::{
 use serde::Deserialize;
 use sharing_core::{
     path::path_utils,
-    Config, SharedDir,
+    Config, SharedDir, VirtualMount,
 };
 
 /// 服务状态
@@ -34,10 +34,14 @@ pub struct FileQuery {
     pub path: String,
 }
 
-/// 共享根目录信息
+/// 共享根目录信息（id 兼容共享目录索引与虚拟挂载 v:0, v:1 等）
 #[derive(serde::Serialize)]
 pub struct RootInfo {
-    pub index: usize,
+    /// 根标识：共享目录为 "0"/"1"，虚拟挂载为 "v:0"/"v:1"
+    pub id: String,
+    /// 共享目录索引（虚拟挂载为 None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<usize>,
     pub alias: Option<String>,
 }
 
@@ -58,27 +62,36 @@ pub struct ListResponse {
     pub entries: Vec<DirEntry>,
 }
 
-/// 获取可用共享根目录列表
+/// 获取可用共享根目录列表（含共享目录与虚拟挂载）
 pub async fn list_roots(State(state): State<ServerState>) -> impl IntoResponse {
-    let roots: Vec<RootInfo> = state
-        .config
-        .shared_dirs
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| d.enabled)
-        .map(|(i, d)| RootInfo {
-            index: i,
+    let mut roots = Vec::<RootInfo>::new();
+    for (i, d) in state.config.shared_dirs.iter().enumerate().filter(|(_, d)| d.enabled) {
+        roots.push(RootInfo {
+            id: i.to_string(),
+            index: Some(i),
             alias: d.alias.clone(),
-        })
-        .collect();
+        });
+    }
+    for (i, v) in state.config.virtual_mounts.iter().enumerate().filter(|(_, v)| v.enabled) {
+        let alias = v.alias.clone().or_else(|| {
+            v.virtual_path
+                .trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .map(String::from)
+        });
+        roots.push(RootInfo {
+            id: format!("v:{}", i),
+            index: None,
+            alias,
+        });
+    }
     axum::Json(roots)
 }
 
 /// 获取共享目录（通过索引或别名）
 fn get_shared_dir<'a>(state: &'a ServerState, root: &str) -> Option<&'a SharedDir> {
     let dirs = &state.config.shared_dirs;
-
-    // 尝试按索引（相对于 shared_dirs 列表）
     if let Ok(idx) = root.parse::<usize>() {
         if let Some(d) = dirs.get(idx) {
             if d.enabled {
@@ -87,29 +100,74 @@ fn get_shared_dir<'a>(state: &'a ServerState, root: &str) -> Option<&'a SharedDi
         }
         return None;
     }
-
-    // 尝试按别名
     dirs.iter().find(|d| d.enabled && d.alias.as_deref() == Some(root))
 }
 
-/// 目录列表 API
+/// 获取虚拟挂载（root 为 "v:0", "v:1" 等）
+fn get_virtual_mount<'a>(state: &'a ServerState, root: &str) -> Option<&'a VirtualMount> {
+    let prefix = "v:";
+    root.strip_prefix(prefix)
+        .and_then(|s| s.parse::<usize>().ok())
+        .and_then(|idx| state.config.virtual_mounts.get(idx))
+        .filter(|v| v.enabled)
+}
+
+/// 解析 root 对应的真实基路径及是否为目录（虚拟挂载可能为单个文件）
+fn resolve_root_base(state: &ServerState, root: &str) -> Option<(std::path::PathBuf, bool)> {
+    if let Some(shared) = get_shared_dir(state, root) {
+        return Some((shared.path.clone(), true));
+    }
+    if let Some(v) = get_virtual_mount(state, root) {
+        let is_dir = v.real_path.is_dir();
+        return Some((v.real_path.clone(), is_dir));
+    }
+    None
+}
+
+/// 目录列表 API（支持共享目录与虚拟挂载）
 pub async fn list_dir(
     State(state): State<ServerState>,
     Query(query): Query<ListQuery>,
 ) -> impl IntoResponse {
-    let shared = match get_shared_dir(&state, &query.root) {
-        Some(s) => s,
+    let (base_path, base_is_dir) = match resolve_root_base(&state, &query.root) {
+        Some(p) => p,
         None => {
             return (
                 StatusCode::NOT_FOUND,
-                axum::Json(serde_json::json!({"error": "共享目录不存在"})),
+                axum::Json(serde_json::json!({"error": "共享目录或虚拟挂载不存在"})),
             )
         }
     };
 
-    let base_path = shared.path.clone();
     let sub_path = query.path.unwrap_or_default();
     let sub_path = sub_path.trim_start_matches('/');
+
+    // 虚拟挂载为单个文件时，根路径即为该文件，无子路径
+    if !base_is_dir {
+        if sub_path.is_empty() {
+            let name = base_path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+            let size = std::fs::metadata(&base_path).ok().map(|m| m.len());
+            let modified = std::fs::metadata(&base_path).ok().and_then(|m| m.modified().ok()).map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
+            let name_clone = name.clone();
+            return (
+                StatusCode::OK,
+                axum::Json(serde_json::to_value(ListResponse {
+                    path: "/".to_string(),
+                    entries: vec![DirEntry {
+                        name,
+                        path: name_clone,
+                        is_dir: false,
+                        size,
+                        modified: modified.map(|s| s.to_string()),
+                    }],
+                }).unwrap()),
+            );
+        }
+        return (
+            StatusCode::NOT_FOUND,
+            axum::Json(serde_json::json!({"error": "路径不存在"})),
+        );
+    }
 
     let full_path = if sub_path.is_empty() {
         base_path.clone()
@@ -118,21 +176,20 @@ pub async fn list_dir(
     };
 
     if !full_path.exists() {
-            return (
-                StatusCode::NOT_FOUND,
-                axum::Json(serde_json::json!({"error": "路径不存在"})),
-            );
+        return (
+            StatusCode::NOT_FOUND,
+            axum::Json(serde_json::json!({"error": "路径不存在"})),
+        );
     }
 
     if !full_path.is_dir() {
-            return (
-                StatusCode::BAD_REQUEST,
-                axum::Json(serde_json::json!({"error": "不是目录"})),
-            );
+        return (
+            StatusCode::BAD_REQUEST,
+            axum::Json(serde_json::json!({"error": "不是目录"})),
+        );
     }
 
     let allow_hidden = state.config.server.allow_hidden;
-
     let mut entries = Vec::new();
     match std::fs::read_dir(&full_path) {
         Ok(rd) => {
@@ -310,23 +367,23 @@ fn parse_user_agent_platform(ua: &str) -> (String, String) {
     (os.to_string(), arch.to_string())
 }
 
-/// 文件下载 API
+/// 文件下载 API（支持共享目录与虚拟挂载）
 pub async fn serve_file(
     State(state): State<ServerState>,
     Query(query): Query<FileQuery>,
 ) -> Response {
-    let shared = match get_shared_dir(&state, &query.root) {
-        Some(s) => s,
+    let (base_path, _) = match resolve_root_base(&state, &query.root) {
+        Some(p) => p,
         None => {
             return (
                 StatusCode::NOT_FOUND,
-                axum::Json(serde_json::json!({"error": "共享目录不存在"})),
+                axum::Json(serde_json::json!({"error": "共享目录或虚拟挂载不存在"})),
             )
                 .into_response()
         }
     };
 
-    let full_path = match path_utils::resolve_within_root(&shared.path, &query.path) {
+    let full_path = match path_utils::resolve_within_root(&base_path, &query.path) {
         Ok(p) => p,
         Err(_) => {
             return (
