@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sharing 管理</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Sharing 管理</h1>
+      <p class="subtitle">局域网文件共享</p>
+    </header>
+
+    <section class="card">
+      <h2>服务状态</h2>
+      <div id="status-area">
+        <p>状态: <span id="status-text">检测中...</span></p>
+        <p>本机 IP: <span id="local-ip">-</span></p>
+        <p>访问地址: <span id="server-addr">-</span>
+          <button id="btn-copy" type="button" class="btn-small" title="复制链接">复制</button>
+          <button id="btn-open" type="button" class="btn-small" title="在浏览器中打开">打开</button>
+        </p>
+        <p class="share-url" id="share-url-wrap" style="display:none;">分享链接: <code id="share-url"></code></p>
+      </div>
+      <div class="actions">
+        <button id="btn-start" type="button">启动服务</button>
+        <button id="btn-stop" type="button" disabled>停止服务</button>
+        <button id="btn-refresh" type="button">刷新状态</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>配置</h2>
+      <div class="form-group">
+        <label>监听地址</label>
+        <input type="text" id="config-host" placeholder="0.0.0.0">
+      </div>
+      <div class="form-group">
+        <label>端口</label>
+        <input type="number" id="config-port" placeholder="8080" min="1" max="65535">
+      </div>
+      <div class="form-group">
+        <label>共享目录（JSON 格式）</label>
+        <textarea id="config-dirs" rows="4" placeholder='[{"path":"C:\\Share","alias":"我的共享","enabled":true}]'></textarea>
+      </div>
+      <button id="btn-save" type="button">保存配置</button>
+    </section>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

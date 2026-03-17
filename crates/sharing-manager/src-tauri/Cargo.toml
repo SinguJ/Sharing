@@ -1,0 +1,29 @@
+# sharing-manager - Tauri 2 管理端
+# 系统托盘、配置管理、服务启动/停止
+
+[package]
+name = "sharing-manager"
+version = "0.1.0"
+edition = "2021"
+description = "Sharing 管理端 - 系统托盘与配置界面"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# Tauri 2 核心，启用 tray-icon 功能
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-shell = "2"
+
+# 项目内部依赖
+sharing-core = { path = "../../sharing-core" }
+sharing-server = { path = "../../sharing-server" }
+axum = "0.7"
+
+# 序列化与异步
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+# 获取本机 IP 地址
+local-ip-address = "0.6"
