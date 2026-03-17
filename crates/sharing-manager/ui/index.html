@@ -33,20 +33,28 @@
 
     <section class="card">
       <h2>配置</h2>
-      <div class="form-group">
-        <label>监听地址</label>
-        <input type="text" id="config-host" placeholder="0.0.0.0">
+      <div class="form-row">
+        <div class="form-group">
+          <label>监听地址</label>
+          <input type="text" id="config-host" placeholder="0.0.0.0">
+        </div>
+        <div class="form-group">
+          <label>端口</label>
+          <input type="number" id="config-port" placeholder="8080" min="1" max="65535">
+        </div>
       </div>
       <div class="form-group">
-        <label>端口</label>
-        <input type="number" id="config-port" placeholder="8080" min="1" max="65535">
+        <label class="checkbox-label">
+          <input type="checkbox" id="config-allow-hidden">
+          显示隐藏文件
+        </label>
       </div>
       <div class="form-group">
         <label>共享目录</label>
+        <div class="dir-list" id="dir-list"></div>
         <div class="dir-actions">
-          <button id="btn-add-dir" type="button">+ 添加目录</button>
+          <button id="btn-add-dir" type="button" class="btn-add">+ 添加目录</button>
         </div>
-        <textarea id="config-dirs" rows="4" placeholder='[{"path":"C:\\Share","alias":"我的共享","enabled":true}]'></textarea>
       </div>
       <button id="btn-save" type="button">保存配置</button>
     </section>

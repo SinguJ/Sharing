@@ -1,14 +1,15 @@
 /**
  * Sharing 管理界面 - 前端逻辑
  *
- * 使用 Tauri invoke 调用 Rust 端命令：
- * get_config, save_config, start_server, stop_server, get_server_status, get_local_ip
- *
- * 通过 withGlobalTauri 使用全局 window.__TAURI__.core.invoke
+ * 完全 GUI 化：共享目录通过列表管理，无需编辑 JSON
  */
+
 function getInvoke() {
   return window.__TAURI__?.core?.invoke;
 }
+
+/** 共享目录数据（内存中的列表） */
+let sharedDirs = [];
 
 /** 获取完整分享链接（用本机 IP 替换 0.0.0.0） */
 function getShareUrl(status, localIp) {
@@ -44,7 +45,7 @@ async function refreshStatus() {
     const shareUrl = getShareUrl(status, ip);
     if (shareUrl) {
       shareUrlWrap.style.display = 'block';
-      shareUrl.textContent = shareUrl + '/share';
+      shareUrlEl.textContent = shareUrl + '/share';
     } else {
       shareUrlWrap.style.display = 'none';
     }
@@ -59,6 +60,59 @@ async function refreshStatus() {
   }
 }
 
+/** 渲染共享目录列表 */
+function renderDirList() {
+  const container = document.getElementById('dir-list');
+  container.innerHTML = '';
+
+  if (sharedDirs.length === 0) {
+    container.innerHTML = '<p class="dir-empty">暂无共享目录，点击下方按钮添加</p>';
+    return;
+  }
+
+  sharedDirs.forEach((dir, index) => {
+    const item = document.createElement('div');
+    item.className = 'dir-item';
+    item.dataset.index = index;
+    item.innerHTML = `
+      <input type="checkbox" class="dir-enabled" ${dir.enabled ? 'checked' : ''} data-index="${index}" title="启用">
+      <span class="path" title="${escapeHtml(dir.path)}">${escapeHtml(dir.path)}</span>
+      <input type="text" class="alias-input" placeholder="别名（可选）" value="${escapeHtml(dir.alias || '')}" data-index="${index}">
+      <button type="button" class="btn-browse" data-index="${index}" title="更换目录">浏览</button>
+      <button type="button" class="btn-remove" data-index="${index}" title="移除">移除</button>
+    `;
+    container.appendChild(item);
+  });
+
+  // 绑定事件
+  container.querySelectorAll('.dir-enabled').forEach((cb) => {
+    cb.addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.index, 10);
+      sharedDirs[i].enabled = e.target.checked;
+    });
+  });
+  container.querySelectorAll('.alias-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.index, 10);
+      const v = e.target.value.trim();
+      sharedDirs[i].alias = v || null;
+    });
+  });
+  container.querySelectorAll('.btn-browse').forEach((btn) => {
+    btn.addEventListener('click', () => browseDir(parseInt(btn.dataset.index, 10)));
+  });
+  container.querySelectorAll('.btn-remove').forEach((btn) => {
+    btn.addEventListener('click', () => removeDir(parseInt(btn.dataset.index, 10)));
+  });
+}
+
+function escapeHtml(s) {
+  if (!s) return '';
+  const div = document.createElement('div');
+  div.textContent = s;
+  return div.innerHTML;
+}
+
 /** 加载配置到表单 */
 async function loadConfig() {
   const invoke = getInvoke();
@@ -67,29 +121,46 @@ async function loadConfig() {
     const config = await invoke('get_config');
     document.getElementById('config-host').value = config.server?.host ?? '0.0.0.0';
     document.getElementById('config-port').value = config.server?.port ?? 8080;
-    document.getElementById('config-dirs').value = JSON.stringify(config.shared_dirs ?? [], null, 2);
+    document.getElementById('config-allow-hidden').checked = config.server?.allow_hidden ?? false;
+
+    sharedDirs = (config.shared_dirs ?? []).map((d) => ({
+      path: typeof d.path === 'string' ? d.path : (d.path?.toString?.() || ''),
+      alias: d.alias || null,
+      enabled: d.enabled !== false,
+    }));
+    renderDirList();
   } catch (e) {
     console.error('加载配置失败:', e);
   }
 }
 
-/** 从表单保存配置 */
+/** 从表单收集配置并保存 */
 async function saveConfig() {
   const invoke = getInvoke();
   if (!invoke) return;
+
+  // 同步输入框中的别名到 sharedDirs
+  document.querySelectorAll('.alias-input').forEach((input) => {
+    const i = parseInt(input.dataset.index, 10);
+    if (sharedDirs[i]) sharedDirs[i].alias = input.value.trim() || null;
+  });
+
   const host = document.getElementById('config-host').value.trim() || '0.0.0.0';
   const port = parseInt(document.getElementById('config-port').value, 10) || 8080;
-  let sharedDirs;
-  try {
-    sharedDirs = JSON.parse(document.getElementById('config-dirs').value || '[]');
-  } catch {
-    alert('共享目录 JSON 格式错误');
-    return;
-  }
+  const allowHidden = document.getElementById('config-allow-hidden').checked;
 
   const config = {
-    shared_dirs: sharedDirs,
-    server: { host, port, allow_hidden: false, max_upload_size_mb: 0 },
+    shared_dirs: sharedDirs.map((d) => ({
+      path: d.path,
+      alias: d.alias,
+      enabled: d.enabled,
+    })),
+    server: {
+      host,
+      port,
+      allow_hidden: allowHidden,
+      max_upload_size_mb: 0,
+    },
     access: { require_password: false, password_hash: null },
   };
 
@@ -99,6 +170,40 @@ async function saveConfig() {
   } catch (e) {
     alert('保存失败: ' + String(e));
   }
+}
+
+/** 添加共享目录 */
+async function addSharedDir() {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  try {
+    const path = await invoke('open_folder_dialog');
+    if (!path) return;
+    sharedDirs.push({ path, alias: null, enabled: true });
+    renderDirList();
+  } catch (e) {
+    alert('选择目录失败: ' + String(e));
+  }
+}
+
+/** 更换目录（浏览按钮） */
+async function browseDir(index) {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  try {
+    const path = await invoke('open_folder_dialog');
+    if (!path) return;
+    sharedDirs[index].path = path;
+    renderDirList();
+  } catch (e) {
+    alert('选择目录失败: ' + String(e));
+  }
+}
+
+/** 移除共享目录 */
+function removeDir(index) {
+  sharedDirs.splice(index, 1);
+  renderDirList();
 }
 
 /** 启动服务 */
@@ -127,7 +232,7 @@ async function stopServer() {
   }
 }
 
-/** 复制分享链接到剪贴板 */
+/** 复制分享链接 */
 async function copyShareUrl() {
   const shareUrlEl = document.getElementById('share-url');
   const url = shareUrlEl?.textContent;
@@ -157,25 +262,6 @@ async function openShareUrl() {
     await invoke('plugin:shell|open', { path: url });
   } catch (e) {
     alert('打开失败: ' + String(e));
-  }
-}
-
-/** 添加共享目录（打开文件夹选择对话框） */
-async function addSharedDir() {
-  const invoke = getInvoke();
-  if (!invoke) return;
-  try {
-    const path = await invoke('open_folder_dialog');
-    if (!path) return;
-    const textarea = document.getElementById('config-dirs');
-    let dirs = [];
-    try {
-      dirs = JSON.parse(textarea.value || '[]');
-    } catch {}
-    dirs.push({ path, alias: null, enabled: true });
-    textarea.value = JSON.stringify(dirs, null, 2);
-  } catch (e) {
-    alert('选择目录失败: ' + String(e));
   }
 }
 

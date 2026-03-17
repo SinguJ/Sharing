@@ -84,6 +84,90 @@ button.primary:hover:not(:disabled) {
   background: #106ebe;
 }
 
+.form-row {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.form-row .form-group {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.dir-list {
+  margin-bottom: 0.75rem;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: #fafafa;
+  min-height: 60px;
+}
+
+.dir-empty {
+  padding: 1rem;
+  color: #888;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.dir-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #eee;
+}
+
+.dir-item:last-child {
+  border-bottom: none;
+}
+
+.dir-item .path {
+  flex: 1;
+  font-size: 0.85rem;
+  color: #555;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dir-item .alias-input {
+  width: 120px;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 0.9rem;
+}
+
+.dir-item .btn-remove {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+  color: #c00;
+  border-color: #fcc;
+  background: #fff;
+}
+
+.dir-item .btn-remove:hover {
+  background: #fee;
+}
+
+.dir-item .btn-browse {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: normal;
+  cursor: pointer;
+}
+
+.checkbox-label input {
+  width: auto;
+}
+
 .dir-actions {
   margin-bottom: 0.5rem;
 }
@@ -98,18 +182,14 @@ button.primary:hover:not(:disabled) {
   font-weight: 500;
 }
 
-.form-group input,
+.form-group input[type="text"],
+.form-group input[type="number"],
 .form-group textarea {
   width: 100%;
   padding: 0.5rem;
   border: 1px solid #ccc;
   border-radius: 6px;
   font-size: 0.9rem;
-}
-
-.form-group textarea {
-  font-family: ui-monospace, monospace;
-  resize: vertical;
 }
 
 #btn-save {
