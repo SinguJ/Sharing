@@ -13,6 +13,7 @@ fn main() {
     tauri::Builder::default()
         // 注册 Shell 插件（用于打开链接等）
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
         // 注册所有 Tauri 命令
         .invoke_handler(tauri::generate_handler![
             sharing_manager::get_config,
@@ -21,6 +22,7 @@ fn main() {
             sharing_manager::stop_server,
             sharing_manager::get_server_status,
             sharing_manager::get_local_ip,
+            sharing_manager::open_folder_dialog,
         ])
         // 系统托盘与窗口逻辑
         .setup(|app| {

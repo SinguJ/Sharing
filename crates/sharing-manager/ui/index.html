@@ -42,7 +42,10 @@
         <input type="number" id="config-port" placeholder="8080" min="1" max="65535">
       </div>
       <div class="form-group">
-        <label>共享目录（JSON 格式）</label>
+        <label>共享目录</label>
+        <div class="dir-actions">
+          <button id="btn-add-dir" type="button">+ 添加目录</button>
+        </div>
         <textarea id="config-dirs" rows="4" placeholder='[{"path":"C:\\Share","alias":"我的共享","enabled":true}]'></textarea>
       </div>
       <button id="btn-save" type="button">保存配置</button>

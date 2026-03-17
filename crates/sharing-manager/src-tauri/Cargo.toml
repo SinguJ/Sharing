@@ -14,6 +14,7 @@ tauri-build = { version = "2", features = [] }
 # Tauri 2 核心，启用 tray-icon 功能
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
 
 # 项目内部依赖
 sharing-core = { path = "../../sharing-core" }

@@ -1,1 +1,1 @@
-{"main-capability":{"identifier":"main-capability","description":"主窗口权限 - 允许调用所有管理命令","local":true,"windows":["main"],"permissions":["core:default","core:window:default","shell:allow-open"]}}
+{"main-capability":{"identifier":"main-capability","description":"主窗口权限 - 允许调用所有管理命令","local":true,"windows":["main"],"permissions":["core:default","core:window:default","shell:allow-open","dialog:default"]}}

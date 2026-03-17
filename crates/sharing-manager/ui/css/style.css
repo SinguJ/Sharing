@@ -84,6 +84,10 @@ button.primary:hover:not(:disabled) {
   background: #106ebe;
 }
 
+.dir-actions {
+  margin-bottom: 0.5rem;
+}
+
 .form-group {
   margin-bottom: 1rem;
 }

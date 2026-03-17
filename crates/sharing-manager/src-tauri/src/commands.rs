@@ -97,3 +97,13 @@ pub fn get_local_ip() -> Result<String, String> {
         .map(|ip| ip.to_string())
         .map_err(|e| format!("获取本机 IP 失败: {}", e))
 }
+
+/// 打开文件夹选择对话框
+///
+/// 返回用户选择的目录路径，取消时返回 None
+#[tauri::command]
+pub async fn open_folder_dialog(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let path = app.dialog().file().blocking_pick_folder();
+    Ok(path.map(|p| p.to_string()))
+}

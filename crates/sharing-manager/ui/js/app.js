@@ -160,6 +160,25 @@ async function openShareUrl() {
   }
 }
 
+/** 添加共享目录（打开文件夹选择对话框） */
+async function addSharedDir() {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  try {
+    const path = await invoke('open_folder_dialog');
+    if (!path) return;
+    const textarea = document.getElementById('config-dirs');
+    let dirs = [];
+    try {
+      dirs = JSON.parse(textarea.value || '[]');
+    } catch {}
+    dirs.push({ path, alias: null, enabled: true });
+    textarea.value = JSON.stringify(dirs, null, 2);
+  } catch (e) {
+    alert('选择目录失败: ' + String(e));
+  }
+}
+
 // 初始化
 document.addEventListener('DOMContentLoaded', () => {
   loadConfig();
@@ -171,4 +190,5 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-stop').addEventListener('click', stopServer);
   document.getElementById('btn-copy')?.addEventListener('click', copyShareUrl);
   document.getElementById('btn-open')?.addEventListener('click', openShareUrl);
+  document.getElementById('btn-add-dir')?.addEventListener('click', addSharedDir);
 });
