@@ -416,4 +416,14 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-add-dir')?.addEventListener('click', addSharedDir);
   document.getElementById('btn-add-virt-dir')?.addEventListener('click', addVirtDir);
   document.getElementById('btn-add-virt-file')?.addEventListener('click', addVirtFile);
+  document.getElementById('btn-clear-cache')?.addEventListener('click', async () => {
+    const invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      await invoke('clear_zip_cache');
+      alert('缓存已清除');
+    } catch (e) {
+      alert('清除失败: ' + String(e));
+    }
+  });
 });

@@ -24,6 +24,7 @@ fn main() {
             sharing_manager::get_local_ip,
             sharing_manager::open_folder_dialog,
             sharing_manager::open_file_dialog,
+            sharing_manager::clear_zip_cache,
         ])
         // 系统托盘与窗口逻辑
         .setup(|app| {

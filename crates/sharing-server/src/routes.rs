@@ -8,6 +8,7 @@ use axum::{
 use tower_http::cors::CorsLayer;
 
 use crate::handlers::{download_sharing, list_dir, list_roots, platform, serve_file, ServerState};
+use crate::zip_handler::serve_zip;
 use sharing_core::Config;
 
 /// 创建 Axum 路由
@@ -20,6 +21,7 @@ pub fn create_router(config: Config) -> Router {
         .route("/api/roots", get(list_roots))
         .route("/api/list", get(list_dir))
         .route("/api/file", get(serve_file))
+        .route("/api/zip", get(serve_zip))
         .route("/api/platform", get(platform))
         .route("/api/download-sharing", get(download_sharing))
         .route("/web/css/style.css", get(serve_css))

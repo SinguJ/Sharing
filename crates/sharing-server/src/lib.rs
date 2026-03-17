@@ -4,6 +4,9 @@
 
 mod handlers;
 mod routes;
+mod zip_handler;
+
+pub use zip_handler::clear_zip_cache;
 
 pub use routes::create_router;
 pub use handlers::ServerState;

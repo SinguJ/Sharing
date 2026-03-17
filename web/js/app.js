@@ -36,6 +36,13 @@ function fileUrl(root, path) {
 }
 
 /**
+ * 获取目录打包下载 URL
+ */
+function zipUrl(root, path) {
+    return `/api/zip?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`;
+}
+
+/**
  * 渲染面包屑
  */
 function renderBreadcrumb(path) {
@@ -73,26 +80,52 @@ function renderList(data) {
     renderBreadcrumb(data.path);
 
     for (const entry of data.entries) {
-        const item = document.createElement(entry.is_dir ? 'a' : 'a');
+        const item = document.createElement('div');
         item.className = 'file-item';
-        item.href = entry.is_dir ? '#' : fileUrl(currentRoot, entry.path);
+        item.style.cursor = 'pointer';
 
         if (entry.is_dir) {
-            item.addEventListener('click', (e) => {
+            const link = document.createElement('a');
+            link.href = '#';
+            link.style.flex = '1';
+            link.style.display = 'flex';
+            link.style.alignItems = 'center';
+            link.style.textDecoration = 'none';
+            link.style.color = 'inherit';
+            link.innerHTML = `
+                <span class="icon">📁</span>
+                <span class="name">${escapeHtml(entry.name)}</span>
+                <span class="meta"></span>
+            `;
+            link.addEventListener('click', (e) => {
                 e.preventDefault();
                 navigate(entry.path);
             });
+            item.appendChild(link);
+            const dlBtn = document.createElement('a');
+            dlBtn.href = zipUrl(currentRoot, entry.path);
+            dlBtn.download = entry.name + '.zip';
+            dlBtn.className = 'btn-download-dir';
+            dlBtn.title = '打包下载';
+            dlBtn.textContent = '↓';
+            dlBtn.addEventListener('click', (e) => e.stopPropagation());
+            item.appendChild(dlBtn);
         } else {
-            item.setAttribute('download', entry.name);
+            const link = document.createElement('a');
+            link.href = fileUrl(currentRoot, entry.path);
+            link.setAttribute('download', entry.name);
+            link.style.flex = '1';
+            link.style.display = 'flex';
+            link.style.alignItems = 'center';
+            link.style.textDecoration = 'none';
+            link.style.color = 'inherit';
+            link.innerHTML = `
+                <span class="icon">📄</span>
+                <span class="name">${escapeHtml(entry.name)}</span>
+                <span class="meta">${entry.size ? formatSize(entry.size) : ''}</span>
+            `;
+            item.appendChild(link);
         }
-
-        const icon = entry.is_dir ? '📁' : '📄';
-        const meta = entry.is_dir ? '' : (entry.size ? formatSize(entry.size) : '');
-        item.innerHTML = `
-            <span class="icon">${icon}</span>
-            <span class="name">${escapeHtml(entry.name)}</span>
-            <span class="meta">${meta}</span>
-        `;
         container.appendChild(item);
     }
 }
@@ -232,4 +265,8 @@ async function init() {
     navigate(path);
 }
 
-init();
+// 初始化：获取根目录、设置「我也想要 Sharing」按钮
+(async () => {
+    await initWantSharingButton();
+    await init();
+})();

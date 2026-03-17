@@ -113,3 +113,9 @@ pub async fn open_file_dialog(app: tauri::AppHandle) -> Result<Option<String>, S
     let path = app.dialog().file().blocking_pick_file();
     Ok(path.map(|p| p.to_string()))
 }
+
+/// 清除目录打包下载的本地缓存
+#[tauri::command]
+pub fn clear_zip_cache() -> Result<(), String> {
+    sharing_server::clear_zip_cache().map_err(|e| e.to_string())
+}

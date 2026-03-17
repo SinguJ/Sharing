@@ -113,7 +113,7 @@ fn get_virtual_mount<'a>(state: &'a ServerState, root: &str) -> Option<&'a Virtu
 }
 
 /// 解析 root 对应的真实基路径及是否为目录（虚拟挂载可能为单个文件）
-fn resolve_root_base(state: &ServerState, root: &str) -> Option<(std::path::PathBuf, bool)> {
+pub fn resolve_root_base(state: &ServerState, root: &str) -> Option<(std::path::PathBuf, bool)> {
     if let Some(shared) = get_shared_dir(state, root) {
         return Some((shared.path.clone(), true));
     }
