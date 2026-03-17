@@ -4,6 +4,36 @@
       <Breadcrumb :model="breadcrumbItems" />
       <div class="toolbar-actions">
         <Button
+          icon="pi pi-upload"
+          text
+          size="small"
+          title="上传文件"
+          :disabled="uploading"
+          @click="triggerFileUpload"
+        />
+        <Button
+          icon="pi pi-folder-open"
+          text
+          size="small"
+          title="上传目录（ZIP）"
+          :disabled="uploading"
+          @click="triggerDirUpload"
+        />
+        <input
+          ref="fileInputRef"
+          type="file"
+          class="hidden-input"
+          multiple
+          @change="onFileSelected"
+        />
+        <input
+          ref="dirInputRef"
+          type="file"
+          class="hidden-input"
+          accept=".zip"
+          @change="onDirSelected"
+        />
+        <Button
           v-if="showWantSharing"
           label="我也想要 Sharing"
           icon="pi pi-download"
@@ -16,6 +46,7 @@
           text
           size="small"
           title="刷新"
+          :disabled="uploading"
           @click="() => loadList()"
         />
       </div>
@@ -63,16 +94,27 @@
           >
             <i class="pi pi-download" />
           </a>
-          <a
-            v-else
-            :href="fileUrl(currentRoot!, entry.path)"
-            :download="entry.name"
-            class="btn-download"
-            title="下载"
-            @click.stop
-          >
-            <i class="pi pi-download" />
-          </a>
+          <template v-else>
+            <a
+              :href="previewUrl(currentRoot!, entry.path)"
+              target="_blank"
+              rel="noopener"
+              class="btn-download"
+              title="预览"
+              @click.stop
+            >
+              <i class="pi pi-eye" />
+            </a>
+            <a
+              :href="fileUrl(currentRoot!, entry.path)"
+              :download="entry.name"
+              class="btn-download"
+              title="下载"
+              @click.stop
+            >
+              <i class="pi pi-download" />
+            </a>
+          </template>
         </div>
       </div>
     </div>
@@ -112,8 +154,11 @@ import {
   fetchList,
   fileUrl,
   zipUrl,
+  previewUrl,
   setAccessCodeCookie,
-  fetchPlatform
+  fetchPlatform,
+  uploadFile,
+  uploadDir as apiUploadDir,
 } from '../api'
 
 const route = useRoute()
@@ -128,6 +173,9 @@ const showWantSharing = ref(false)
 const accessCodeVisible = ref(false)
 const accessCodeInput = ref('')
 let accessCodeRetry: (() => void) | null = null
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const dirInputRef = ref<HTMLInputElement | null>(null)
+const uploading = ref(false)
 
 const currentPath = computed(() => {
   const p = route.params.pathMatch
@@ -240,6 +288,54 @@ function detectClientPlatform(): { os: string; arch: string } {
   else if (os !== 'unknown') arch = 'x86_64'
 
   return { os, arch }
+}
+
+/** 触发文件选择（单文件/多文件） */
+function triggerFileUpload() {
+  if (!currentRoot.value) return
+  fileInputRef.value?.click()
+}
+
+/** 触发目录上传（ZIP） */
+function triggerDirUpload() {
+  if (!currentRoot.value) return
+  dirInputRef.value?.click()
+}
+
+/** 文件选择后上传 */
+async function onFileSelected(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = input.files
+  if (!files?.length || !currentRoot.value) return
+  uploading.value = true
+  try {
+    for (let i = 0; i < files.length; i++) {
+      await uploadFile(currentRoot.value, currentPath.value, files[i])
+    }
+    input.value = ''
+    await loadList()
+  } catch (err) {
+    alert(err instanceof Error ? err.message : String(err))
+  } finally {
+    uploading.value = false
+  }
+}
+
+/** 目录（ZIP）选择后上传 */
+async function onDirSelected(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file || !currentRoot.value) return
+  uploading.value = true
+  try {
+    await apiUploadDir(currentRoot.value, currentPath.value, file)
+    input.value = ''
+    await loadList()
+  } catch (err) {
+    alert(err instanceof Error ? err.message : String(err))
+  } finally {
+    uploading.value = false
+  }
 }
 
 async function downloadSharing() {
@@ -394,5 +490,13 @@ onMounted(async () => {
 
 .w-full {
   width: 100%;
+}
+
+.hidden-input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 </style>

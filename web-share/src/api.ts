@@ -77,3 +77,101 @@ export async function fetchPlatform(): Promise<PlatformInfo> {
   if (!res.ok) throw new Error('Failed to fetch platform')
   return res.json()
 }
+
+/** 单文件上传 */
+export async function uploadFile(
+  root: string,
+  path: string,
+  file: File
+): Promise<{ ok: boolean; path?: string }> {
+  const form = new FormData()
+  form.append('root', root)
+  form.append('path', path)
+  form.append('file', file)
+  const res = await fetch('/api/file', {
+    method: 'POST',
+    body: form,
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; path?: string; error?: string }
+  if (!res.ok) throw new Error(data.error || '上传失败')
+  return { ok: !!data.ok, path: data.path }
+}
+
+/** 获取预览 URL（inline 展示，需配置 preview_extensions） */
+export function previewUrl(root: string, path: string): string {
+  return `/api/preview?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
+}
+
+/** 删除文件或目录 */
+export async function deleteEntry(
+  root: string,
+  path: string,
+  code?: string | null
+): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ root, path, code: code ?? undefined }),
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!res.ok) throw new Error(data.error || '删除失败')
+  return { ok: !!data.ok }
+}
+
+/** 重命名文件或目录 */
+export async function renameEntry(
+  root: string,
+  path: string,
+  newName: string,
+  code?: string | null
+): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/rename', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ root, path, new_name: newName, code: code ?? undefined }),
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!res.ok) throw new Error(data.error || '重命名失败')
+  return { ok: !!data.ok }
+}
+
+/** 移动文件或目录 */
+export async function moveEntry(
+  root: string,
+  path: string,
+  target: string,
+  code?: string | null
+): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/move', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ root, path, target, code: code ?? undefined }),
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!res.ok) throw new Error(data.error || '移动失败')
+  return { ok: !!data.ok }
+}
+
+/** 目录上传（ZIP 文件） */
+export async function uploadDir(
+  root: string,
+  path: string,
+  zipFile: File
+): Promise<{ ok: boolean }> {
+  const form = new FormData()
+  form.append('root', root)
+  form.append('path', path)
+  form.append('file', zipFile)
+  const res = await fetch('/api/dir-upload', {
+    method: 'POST',
+    body: form,
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!res.ok) throw new Error(data.error || '上传失败')
+  return { ok: !!data.ok }
+}
