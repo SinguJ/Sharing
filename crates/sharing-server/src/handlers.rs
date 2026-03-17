@@ -3,7 +3,7 @@
 use axum::{
     body::Body,
     extract::{Query, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
@@ -25,6 +25,8 @@ pub struct ListQuery {
     pub root: String,
     /// 相对路径
     pub path: Option<String>,
+    /// 访问码（可选，也可通过 Cookie 传递）
+    pub code: Option<String>,
 }
 
 /// 文件下载 API 查询参数
@@ -32,6 +34,8 @@ pub struct ListQuery {
 pub struct FileQuery {
     pub root: String,
     pub path: String,
+    /// 访问码（可选，也可通过 Cookie 传递）
+    pub code: Option<String>,
 }
 
 /// 共享根目录信息（id 兼容共享目录索引与虚拟挂载 v:0, v:1 等）
@@ -112,6 +116,58 @@ fn get_virtual_mount<'a>(state: &'a ServerState, root: &str) -> Option<&'a Virtu
         .filter(|v| v.enabled)
 }
 
+/// 获取指定 root 的访问码（若配置了则需校验）
+fn get_root_access_code<'a>(state: &'a ServerState, root: &str) -> Option<&'a str> {
+    get_shared_dir(state, root)
+        .and_then(|d| d.access_code.as_deref())
+        .or_else(|| get_virtual_mount(state, root).and_then(|v| v.access_code.as_deref()))
+}
+
+/// 从请求中提取访问码（优先 query 参数，其次 Cookie）
+fn extract_provided_code(headers: &HeaderMap, query_code: Option<&String>, root: &str) -> Option<String> {
+    if let Some(c) = query_code {
+        if !c.is_empty() {
+            return Some(c.clone());
+        }
+    }
+    let cookie_prefix = format!("sharing_code_{}=", root.replace(':', "_"));
+    let cookie_header = headers.get(header::COOKIE).and_then(|v| v.to_str().ok())?;
+    for part in cookie_header.split(';') {
+        let part = part.trim();
+        if let Some(value) = part.strip_prefix(&cookie_prefix) {
+            return Some(value.trim().to_string());
+        }
+    }
+    None
+}
+
+/// 校验访问码，若需要但未提供或错误则返回 403 响应
+pub fn check_access_code(
+    state: &ServerState,
+    root: &str,
+    headers: &HeaderMap,
+    query_code: Option<&String>,
+) -> Result<(), Response> {
+    let required = match get_root_access_code(state, root) {
+        None => return Ok(()),
+        Some(c) => c,
+    };
+    let provided = extract_provided_code(headers, query_code, root);
+    if let Some(p) = provided {
+        if p == required {
+            return Ok(());
+        }
+    }
+    Err((
+        StatusCode::FORBIDDEN,
+        axum::Json(serde_json::json!({
+            "error": "需要访问码或访问码错误",
+            "require_code": true,
+        })),
+    )
+        .into_response())
+}
+
 /// 解析 root 对应的真实基路径及是否为目录（虚拟挂载可能为单个文件）
 pub fn resolve_root_base(state: &ServerState, root: &str) -> Option<(std::path::PathBuf, bool)> {
     if let Some(shared) = get_shared_dir(state, root) {
@@ -127,8 +183,12 @@ pub fn resolve_root_base(state: &ServerState, root: &str) -> Option<(std::path::
 /// 目录列表 API（支持共享目录与虚拟挂载）
 pub async fn list_dir(
     State(state): State<ServerState>,
+    headers: HeaderMap,
     Query(query): Query<ListQuery>,
-) -> impl IntoResponse {
+) -> Response {
+    if let Err(resp) = check_access_code(&state, &query.root, &headers, query.code.as_ref()) {
+        return resp;
+    }
     let (base_path, base_is_dir) = match resolve_root_base(&state, &query.root) {
         Some(p) => p,
         None => {
@@ -136,6 +196,7 @@ pub async fn list_dir(
                 StatusCode::NOT_FOUND,
                 axum::Json(serde_json::json!({"error": "共享目录或虚拟挂载不存在"})),
             )
+                .into_response()
         }
     };
 
@@ -161,12 +222,14 @@ pub async fn list_dir(
                         modified: modified.map(|s| s.to_string()),
                     }],
                 }).unwrap()),
-            );
+            )
+                .into_response();
         }
         return (
             StatusCode::NOT_FOUND,
             axum::Json(serde_json::json!({"error": "路径不存在"})),
-        );
+        )
+            .into_response();
     }
 
     let full_path = if sub_path.is_empty() {
@@ -179,14 +242,16 @@ pub async fn list_dir(
         return (
             StatusCode::NOT_FOUND,
             axum::Json(serde_json::json!({"error": "路径不存在"})),
-        );
+        )
+            .into_response();
     }
 
     if !full_path.is_dir() {
         return (
             StatusCode::BAD_REQUEST,
             axum::Json(serde_json::json!({"error": "不是目录"})),
-        );
+        )
+            .into_response();
     }
 
     let allow_hidden = state.config.server.allow_hidden;
@@ -225,6 +290,7 @@ pub async fn list_dir(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 axum::Json(serde_json::json!({"error": "无法读取目录"})),
             )
+                .into_response()
         }
     }
 
@@ -250,6 +316,7 @@ pub async fn list_dir(
             entries,
         }).unwrap()),
     )
+        .into_response()
 }
 
 /// 获取服务端运行平台（OS-架构），用于「我也想要 Sharing」功能
@@ -370,8 +437,12 @@ fn parse_user_agent_platform(ua: &str) -> (String, String) {
 /// 文件下载 API（支持共享目录与虚拟挂载）
 pub async fn serve_file(
     State(state): State<ServerState>,
+    headers: HeaderMap,
     Query(query): Query<FileQuery>,
 ) -> Response {
+    if let Err(resp) = check_access_code(&state, &query.root, &headers, query.code.as_ref()) {
+        return resp;
+    }
     let (base_path, _) = match resolve_root_base(&state, &query.root) {
         Some(p) => p,
         None => {

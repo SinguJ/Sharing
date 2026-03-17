@@ -81,6 +81,7 @@ function renderDirList() {
       <input type="checkbox" class="dir-enabled" ${dir.enabled ? 'checked' : ''} data-index="${index}" title="启用">
       <span class="path" title="${escapeHtml(dir.path)}">${escapeHtml(dir.path)}</span>
       <input type="text" class="alias-input" placeholder="别名（可选）" value="${escapeHtml(dir.alias || '')}" data-index="${index}">
+      <input type="text" class="access-code-input" placeholder="访问码（可选）" value="${escapeHtml(dir.access_code || '')}" data-index="${index}" title="设置后需输入正确访问码才能访问">
       <button type="button" class="btn-browse" data-index="${index}" title="更换目录">浏览</button>
       <button type="button" class="btn-remove" data-index="${index}" title="移除">移除</button>
     `;
@@ -99,6 +100,13 @@ function renderDirList() {
       const i = parseInt(e.target.dataset.index, 10);
       const v = e.target.value.trim();
       sharedDirs[i].alias = v || null;
+    });
+  });
+  container.querySelectorAll('.access-code-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.index, 10);
+      const v = e.target.value.trim();
+      sharedDirs[i].access_code = v || null;
     });
   });
   container.querySelectorAll('.btn-browse').forEach((btn) => {
@@ -129,6 +137,7 @@ function renderVirtList() {
       <input type="text" class="virt-path-input" placeholder="/虚拟路径" value="${escapeHtml(v.virtual_path || '')}" data-index="${index}" style="width:100px">
       <span class="path" title="${escapeHtml(v.real_path)}">→ ${escapeHtml(v.real_path)}</span>
       <input type="text" class="virt-alias-input" placeholder="别名" value="${escapeHtml(v.alias || '')}" data-index="${index}" style="width:80px">
+      <input type="text" class="virt-access-code-input" placeholder="访问码（可选）" value="${escapeHtml(v.access_code || '')}" data-index="${index}" title="设置后需输入正确访问码才能访问" style="width:80px">
       <button type="button" class="btn-browse virt-browse" data-index="${index}" title="更换">浏览</button>
       <button type="button" class="btn-remove" data-index="${index}" title="移除">移除</button>
     `;
@@ -151,6 +160,12 @@ function renderVirtList() {
     input.addEventListener('change', (e) => {
       const i = parseInt(e.target.dataset.index, 10);
       virtualMounts[i].alias = e.target.value.trim() || null;
+    });
+  });
+  container.querySelectorAll('.virt-access-code-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.index, 10);
+      virtualMounts[i].access_code = e.target.value.trim() || null;
     });
   });
   container.querySelectorAll('.virt-browse').forEach((btn) => {
@@ -182,12 +197,14 @@ async function loadConfig() {
       path: typeof d.path === 'string' ? d.path : (d.path?.toString?.() || ''),
       alias: d.alias || null,
       enabled: d.enabled !== false,
+      access_code: d.access_code || null,
     }));
     virtualMounts = (config.virtual_mounts ?? []).map((v) => ({
       virtual_path: v.virtual_path || '/',
       real_path: typeof v.real_path === 'string' ? v.real_path : (v.real_path?.toString?.() || ''),
       alias: v.alias || null,
       enabled: v.enabled !== false,
+      access_code: v.access_code || null,
     }));
     renderDirList();
     renderVirtList();
@@ -201,10 +218,14 @@ async function saveConfig() {
   const invoke = getInvoke();
   if (!invoke) return;
 
-  // 同步输入框中的别名到 sharedDirs
+  // 同步输入框中的别名和访问码到 sharedDirs
   document.querySelectorAll('.alias-input').forEach((input) => {
     const i = parseInt(input.dataset.index, 10);
     if (sharedDirs[i]) sharedDirs[i].alias = input.value.trim() || null;
+  });
+  document.querySelectorAll('.access-code-input').forEach((input) => {
+    const i = parseInt(input.dataset.index, 10);
+    if (sharedDirs[i]) sharedDirs[i].access_code = input.value.trim() || null;
   });
 
   const host = document.getElementById('config-host').value.trim() || '0.0.0.0';
@@ -219,18 +240,24 @@ async function saveConfig() {
     const i = parseInt(input.dataset.index, 10);
     if (virtualMounts[i]) virtualMounts[i].alias = input.value.trim() || null;
   });
+  document.querySelectorAll('.virt-access-code-input').forEach((input) => {
+    const i = parseInt(input.dataset.index, 10);
+    if (virtualMounts[i]) virtualMounts[i].access_code = input.value.trim() || null;
+  });
 
   const config = {
     shared_dirs: sharedDirs.map((d) => ({
       path: d.path,
       alias: d.alias,
       enabled: d.enabled,
+      access_code: d.access_code || null,
     })),
     virtual_mounts: virtualMounts.map((v) => ({
       virtual_path: v.virtual_path,
       real_path: v.real_path,
       alias: v.alias,
       enabled: v.enabled,
+      access_code: v.access_code || null,
     })),
     server: {
       host,
@@ -256,7 +283,7 @@ async function addSharedDir() {
   try {
     const path = await invoke('open_folder_dialog');
     if (!path) return;
-    sharedDirs.push({ path, alias: null, enabled: true });
+    sharedDirs.push({ path, alias: null, enabled: true, access_code: null });
     renderDirList();
   } catch (e) {
     alert('选择目录失败: ' + String(e));
@@ -296,6 +323,7 @@ async function addVirtDir() {
       real_path: path,
       alias: null,
       enabled: true,
+      access_code: null,
     });
     renderVirtList();
   } catch (e) {
@@ -316,6 +344,7 @@ async function addVirtFile() {
       real_path: path,
       alias: null,
       enabled: true,
+      access_code: null,
     });
     renderVirtList();
   } catch (e) {

@@ -5,7 +5,7 @@
 use axum::{
     body::Body,
     extract::{Query, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use walkdir::WalkDir;
 use zip::write::FileOptions;
 use zip::ZipWriter;
 
-use crate::handlers::{resolve_root_base, ServerState};
+use crate::handlers::{check_access_code, resolve_root_base, ServerState};
 use sharing_core::path::path_utils;
 
 /// 目录 ZIP 下载查询参数
@@ -23,6 +23,8 @@ use sharing_core::path::path_utils;
 pub struct ZipQuery {
     pub root: String,
     pub path: String,
+    /// 访问码（可选，也可通过 Cookie 传递）
+    pub code: Option<String>,
 }
 
 /// 获取 ZIP 缓存目录
@@ -113,8 +115,12 @@ fn build_zip(
 /// 目录 ZIP 下载 API
 pub async fn serve_zip(
     State(state): State<ServerState>,
+    headers: HeaderMap,
     Query(query): Query<ZipQuery>,
 ) -> Response {
+    if let Err(resp) = check_access_code(&state, &query.root, &headers, query.code.as_ref()) {
+        return resp;
+    }
     let (base_path, _base_is_dir) = match resolve_root_base(&state, &query.root) {
         Some(p) => p,
         None => {

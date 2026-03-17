@@ -18,25 +18,45 @@ async function fetchRoots() {
 }
 
 /**
- * 请求目录列表
+ * 设置访问码 Cookie（与后端 cookie 名称一致）
  */
-async function fetchList(root, path) {
+function setAccessCodeCookie(root, code) {
+    const safeRoot = String(root).replace(':', '_');
+    document.cookie = `sharing_code_${safeRoot}=${encodeURIComponent(code)}; path=/; max-age=86400`;
+}
+
+/**
+ * 请求目录列表（支持访问码：403 时弹窗输入并重试）
+ */
+async function fetchList(root, path, codeFromPrompt = null) {
     const params = new URLSearchParams({ root: String(root) });
     if (path) params.set('path', path);
-    const res = await fetch(`/api/list?${params}`);
+    if (codeFromPrompt) params.set('code', codeFromPrompt);
+    const res = await fetch(`/api/list?${params}`, { credentials: 'include' });
+    if (res.status === 403) {
+        const body = await res.json().catch(() => ({}));
+        if (body.require_code) {
+            const code = prompt('该目录需要访问码，请输入：');
+            if (code !== null && code.trim()) {
+                setAccessCodeCookie(root, code.trim());
+                return fetchList(root, path, code.trim());
+            }
+            throw new Error('需要访问码才能访问');
+        }
+    }
     if (!res.ok) throw new Error(await res.text());
     return res.json();
 }
 
 /**
- * 获取文件下载 URL
+ * 获取文件下载 URL（访问码通过 Cookie 传递，同源请求会自动携带）
  */
 function fileUrl(root, path) {
     return `/api/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`;
 }
 
 /**
- * 获取目录打包下载 URL
+ * 获取目录打包下载 URL（访问码通过 Cookie 传递）
  */
 function zipUrl(root, path) {
     return `/api/zip?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`;

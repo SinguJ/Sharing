@@ -37,6 +37,9 @@ pub struct SharedDir {
     /// 是否启用
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// 访问码（可选），设置后需输入正确访问码才能访问该目录
+    #[serde(default)]
+    pub access_code: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -56,6 +59,9 @@ pub struct VirtualMount {
     /// 是否启用
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// 访问码（可选），设置后需输入正确访问码才能访问该挂载
+    #[serde(default)]
+    pub access_code: Option<String>,
 }
 
 /// 服务配置
