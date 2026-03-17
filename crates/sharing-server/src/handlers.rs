@@ -76,7 +76,11 @@ pub async fn list_roots(State(state): State<ServerState>) -> impl IntoResponse {
             alias: d.alias.clone(),
         });
     }
-    for (i, v) in state.config.virtual_mounts.iter().enumerate().filter(|(_, v)| v.enabled) {
+    for (i, v) in state.config.virtual_mounts
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.enabled && !virtual_mount_expired(v.expires_at.as_ref()))
+    {
         let alias = v.alias.clone().or_else(|| {
             v.virtual_path
                 .trim_end_matches('/')
@@ -107,13 +111,21 @@ fn get_shared_dir<'a>(state: &'a ServerState, root: &str) -> Option<&'a SharedDi
     dirs.iter().find(|d| d.enabled && d.alias.as_deref() == Some(root))
 }
 
-/// 获取虚拟挂载（root 为 "v:0", "v:1" 等）
+/// 检查虚拟挂载是否已过期（expires_at 为 ISO 8601 字符串）
+fn virtual_mount_expired(expires_at: Option<&String>) -> bool {
+    let Some(s) = expires_at else { return false };
+    chrono::DateTime::parse_from_rfc3339(s)
+        .map(|dt| dt.with_timezone(&chrono::Utc) < chrono::Utc::now())
+        .unwrap_or(false)
+}
+
+/// 获取虚拟挂载（root 为 "v:0", "v:1" 等），已过期的挂载视为不存在
 fn get_virtual_mount<'a>(state: &'a ServerState, root: &str) -> Option<&'a VirtualMount> {
     let prefix = "v:";
     root.strip_prefix(prefix)
         .and_then(|s| s.parse::<usize>().ok())
         .and_then(|idx| state.config.virtual_mounts.get(idx))
-        .filter(|v| v.enabled)
+        .filter(|v| v.enabled && !virtual_mount_expired(v.expires_at.as_ref()))
 }
 
 /// 获取指定 root 的访问码（若配置了则需校验）

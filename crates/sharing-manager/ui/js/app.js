@@ -138,6 +138,7 @@ function renderVirtList() {
       <span class="path" title="${escapeHtml(v.real_path)}">→ ${escapeHtml(v.real_path)}</span>
       <input type="text" class="virt-alias-input" placeholder="别名" value="${escapeHtml(v.alias || '')}" data-index="${index}" style="width:80px">
       <input type="text" class="virt-access-code-input" placeholder="访问码（可选）" value="${escapeHtml(v.access_code || '')}" data-index="${index}" title="设置后需输入正确访问码才能访问" style="width:80px">
+      <input type="datetime-local" class="virt-expires-input" value="${escapeHtml(v.expires_at ? v.expires_at.slice(0, 16) : '')}" data-index="${index}" title="过期时间（UTC），超时后自动下线" style="width:160px">
       <button type="button" class="btn-browse virt-browse" data-index="${index}" title="更换">浏览</button>
       <button type="button" class="btn-remove" data-index="${index}" title="移除">移除</button>
     `;
@@ -166,6 +167,13 @@ function renderVirtList() {
     input.addEventListener('change', (e) => {
       const i = parseInt(e.target.dataset.index, 10);
       virtualMounts[i].access_code = e.target.value.trim() || null;
+    });
+  });
+  container.querySelectorAll('.virt-expires-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.index, 10);
+      const v = e.target.value.trim();
+      virtualMounts[i].expires_at = v ? v + ':00Z' : null;
     });
   });
   container.querySelectorAll('.virt-browse').forEach((btn) => {
@@ -205,6 +213,7 @@ async function loadConfig() {
       alias: v.alias || null,
       enabled: v.enabled !== false,
       access_code: v.access_code || null,
+      expires_at: v.expires_at || null,
     }));
     renderDirList();
     renderVirtList();
@@ -244,6 +253,11 @@ async function saveConfig() {
     const i = parseInt(input.dataset.index, 10);
     if (virtualMounts[i]) virtualMounts[i].access_code = input.value.trim() || null;
   });
+  document.querySelectorAll('.virt-expires-input').forEach((input) => {
+    const i = parseInt(input.dataset.index, 10);
+    const v = input.value.trim();
+    if (virtualMounts[i]) virtualMounts[i].expires_at = v ? v + ':00Z' : null;
+  });
 
   const config = {
     shared_dirs: sharedDirs.map((d) => ({
@@ -258,6 +272,7 @@ async function saveConfig() {
       alias: v.alias,
       enabled: v.enabled,
       access_code: v.access_code || null,
+      expires_at: v.expires_at || null,
     })),
     server: {
       host,
@@ -324,6 +339,7 @@ async function addVirtDir() {
       alias: null,
       enabled: true,
       access_code: null,
+      expires_at: null,
     });
     renderVirtList();
   } catch (e) {
@@ -345,6 +361,7 @@ async function addVirtFile() {
       alias: null,
       enabled: true,
       access_code: null,
+      expires_at: null,
     });
     renderVirtList();
   } catch (e) {

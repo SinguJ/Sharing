@@ -62,6 +62,9 @@ pub struct VirtualMount {
     /// 访问码（可选），设置后需输入正确访问码才能访问该挂载
     #[serde(default)]
     pub access_code: Option<String>,
+    /// 过期时间（可选），ISO 8601 格式如 "2025-03-25T12:00:00Z"，超时后自动下线
+    #[serde(default)]
+    pub expires_at: Option<String>,
 }
 
 /// 服务配置
