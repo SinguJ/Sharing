@@ -15,7 +15,7 @@ use walkdir::WalkDir;
 use zip::write::FileOptions;
 use zip::ZipWriter;
 
-use crate::handlers::{check_access_code, resolve_root_base, ServerState};
+use crate::handlers::{check_access_code, get_root_permissions, resolve_root_base, ServerState};
 use sharing_core::path::path_utils;
 
 /// 目录 ZIP 下载查询参数
@@ -157,6 +157,17 @@ pub async fn serve_zip(
             axum::Json(serde_json::json!({"error": "只能打包目录"})),
         )
             .into_response();
+    }
+
+    // 权限校验：目录打包下载权限
+    if let Some(perms) = get_root_permissions(&state, &query.root) {
+        if !perms.dir_download {
+            return (
+                StatusCode::FORBIDDEN,
+                axum::Json(serde_json::json!({"error": "无目录打包下载权限"})),
+            )
+                .into_response();
+        }
     }
 
     let archive_name: String = full_path

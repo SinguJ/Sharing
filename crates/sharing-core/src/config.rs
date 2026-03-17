@@ -40,10 +40,89 @@ pub struct SharedDir {
     /// 访问码（可选），设置后需输入正确访问码才能访问该目录
     #[serde(default)]
     pub access_code: Option<String>,
+    /// 权限与限制
+    #[serde(default)]
+    pub permissions: DirPermissions,
 }
 
 fn default_true() -> bool {
     true
+}
+
+/// 共享目录/挂载权限与限制
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DirPermissions {
+    /// 文件下载，默认 true
+    #[serde(default = "default_true")]
+    pub download: bool,
+    /// 目录打包下载，默认 true
+    #[serde(default = "default_true")]
+    pub dir_download: bool,
+    /// 预览，默认 true
+    #[serde(default = "default_true")]
+    pub preview: bool,
+    /// 文件上传，默认 false
+    #[serde(default)]
+    pub upload: bool,
+    /// 目录上传，默认 false
+    #[serde(default)]
+    pub dir_upload: bool,
+    /// 删除，默认 false
+    #[serde(default)]
+    pub delete: bool,
+    /// 重命名，默认 false
+    #[serde(default)]
+    pub rename: bool,
+    /// 移动，默认 false
+    #[serde(default)]
+    pub r#move: bool,
+    /// 上传单文件最大 MB，0 或不设表示不限制
+    #[serde(default)]
+    pub upload_max_file_mb: Option<u64>,
+    /// 上传扩展名白名单，空=不限制
+    #[serde(default)]
+    pub upload_allowed_ext: Option<Vec<String>>,
+    /// 上传扩展名黑名单
+    #[serde(default)]
+    pub upload_denied_ext: Option<Vec<String>>,
+    /// 下载扩展名白名单，空=不限制
+    #[serde(default)]
+    pub download_allowed_ext: Option<Vec<String>>,
+    /// 下载扩展名黑名单
+    #[serde(default)]
+    pub download_denied_ext: Option<Vec<String>>,
+    /// 目录下载单次最大文件数
+    #[serde(default)]
+    pub dir_download_max_files: Option<u32>,
+    /// 目录下载单次最大总大小 MB
+    #[serde(default)]
+    pub dir_download_max_size_mb: Option<u64>,
+    /// 允许预览的扩展名，如 ["txt","md","js","png","jpg"]
+    #[serde(default)]
+    pub preview_extensions: Option<Vec<String>>,
+}
+
+impl Default for DirPermissions {
+    fn default() -> Self {
+        Self {
+            download: true,
+            dir_download: true,
+            preview: true,
+            upload: false,
+            dir_upload: false,
+            delete: false,
+            rename: false,
+            r#move: false,
+            upload_max_file_mb: None,
+            upload_allowed_ext: None,
+            upload_denied_ext: None,
+            download_allowed_ext: None,
+            download_denied_ext: None,
+            dir_download_max_files: None,
+            dir_download_max_size_mb: None,
+            preview_extensions: None,
+        }
+    }
 }
 
 /// 虚拟文件系统挂载：将本地文件/目录映射到虚拟路径
@@ -65,6 +144,9 @@ pub struct VirtualMount {
     /// 过期时间（可选），ISO 8601 格式如 "2025-03-25T12:00:00Z"，超时后自动下线
     #[serde(default)]
     pub expires_at: Option<String>,
+    /// 权限与限制
+    #[serde(default)]
+    pub permissions: DirPermissions,
 }
 
 /// 服务配置

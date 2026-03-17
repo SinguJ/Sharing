@@ -201,11 +201,31 @@ async function loadConfig() {
     document.getElementById('config-port').value = config.server?.port ?? 8080;
     document.getElementById('config-allow-hidden').checked = config.server?.allow_hidden ?? false;
 
+    // 默认权限：下载、目录下载、预览启用；其余关闭
+    const defaultPerms = () => ({
+      download: true,
+      dir_download: true,
+      preview: true,
+      upload: false,
+      dir_upload: false,
+      delete: false,
+      rename: false,
+      move: false,
+      upload_max_file_mb: null,
+      upload_allowed_ext: null,
+      upload_denied_ext: null,
+      download_allowed_ext: null,
+      download_denied_ext: null,
+      dir_download_max_files: null,
+      dir_download_max_size_mb: null,
+      preview_extensions: null,
+    });
     sharedDirs = (config.shared_dirs ?? []).map((d) => ({
       path: typeof d.path === 'string' ? d.path : (d.path?.toString?.() || ''),
       alias: d.alias || null,
       enabled: d.enabled !== false,
       access_code: d.access_code || null,
+      permissions: d.permissions ? { ...defaultPerms(), ...d.permissions } : defaultPerms(),
     }));
     virtualMounts = (config.virtual_mounts ?? []).map((v) => ({
       virtual_path: v.virtual_path || '/',
@@ -214,6 +234,7 @@ async function loadConfig() {
       enabled: v.enabled !== false,
       access_code: v.access_code || null,
       expires_at: v.expires_at || null,
+      permissions: v.permissions ? { ...defaultPerms(), ...v.permissions } : defaultPerms(),
     }));
     renderDirList();
     renderVirtList();
@@ -259,12 +280,31 @@ async function saveConfig() {
     if (virtualMounts[i]) virtualMounts[i].expires_at = v ? v + ':00Z' : null;
   });
 
+  const defaultPerms = () => ({
+    download: true,
+    dir_download: true,
+    preview: true,
+    upload: false,
+    dir_upload: false,
+    delete: false,
+    rename: false,
+    move: false,
+    upload_max_file_mb: null,
+    upload_allowed_ext: null,
+    upload_denied_ext: null,
+    download_allowed_ext: null,
+    download_denied_ext: null,
+    dir_download_max_files: null,
+    dir_download_max_size_mb: null,
+    preview_extensions: null,
+  });
   const config = {
     shared_dirs: sharedDirs.map((d) => ({
       path: d.path,
       alias: d.alias,
       enabled: d.enabled,
       access_code: d.access_code || null,
+      permissions: d.permissions ? { ...defaultPerms(), ...d.permissions } : defaultPerms(),
     })),
     virtual_mounts: virtualMounts.map((v) => ({
       virtual_path: v.virtual_path,
@@ -273,6 +313,7 @@ async function saveConfig() {
       enabled: v.enabled,
       access_code: v.access_code || null,
       expires_at: v.expires_at || null,
+      permissions: v.permissions ? { ...defaultPerms(), ...v.permissions } : defaultPerms(),
     })),
     server: {
       host,
@@ -298,7 +339,13 @@ async function addSharedDir() {
   try {
     const path = await invoke('open_folder_dialog');
     if (!path) return;
-    sharedDirs.push({ path, alias: null, enabled: true, access_code: null });
+    sharedDirs.push({
+      path,
+      alias: null,
+      enabled: true,
+      access_code: null,
+      permissions: { download: true, dir_download: true, preview: true },
+    });
     renderDirList();
   } catch (e) {
     alert('选择目录失败: ' + String(e));
@@ -340,6 +387,7 @@ async function addVirtDir() {
       enabled: true,
       access_code: null,
       expires_at: null,
+      permissions: { download: true, dir_download: true, preview: true },
     });
     renderVirtList();
   } catch (e) {
@@ -362,6 +410,7 @@ async function addVirtFile() {
       enabled: true,
       access_code: null,
       expires_at: null,
+      permissions: { download: true, dir_download: true, preview: true },
     });
     renderVirtList();
   } catch (e) {

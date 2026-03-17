@@ -9,7 +9,7 @@ use axum::{
 use serde::Deserialize;
 use sharing_core::{
     path::path_utils,
-    Config, SharedDir, VirtualMount,
+    Config, DirPermissions, SharedDir, VirtualMount,
 };
 
 /// 服务状态
@@ -190,6 +190,36 @@ pub fn resolve_root_base(state: &ServerState, root: &str) -> Option<(std::path::
         return Some((v.real_path.clone(), is_dir));
     }
     None
+}
+
+/// 获取指定 root 的权限配置
+pub fn get_root_permissions<'a>(
+    state: &'a ServerState,
+    root: &str,
+) -> Option<&'a DirPermissions> {
+    get_shared_dir(state, root)
+        .map(|d| &d.permissions)
+        .or_else(|| get_virtual_mount(state, root).map(|v| &v.permissions))
+}
+
+/// 检查文件扩展名是否允许下载（白名单/黑名单）
+fn check_download_ext(perms: &DirPermissions, filename: &str) -> bool {
+    let ext = filename
+        .rsplit('.')
+        .next()
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+    if let Some(ref allowed) = perms.download_allowed_ext {
+        if !allowed.is_empty() && !allowed.iter().any(|e| e.to_lowercase() == ext) {
+            return false;
+        }
+    }
+    if let Some(ref denied) = perms.download_denied_ext {
+        if denied.iter().any(|e| e.to_lowercase() == ext) {
+            return false;
+        }
+    }
+    true
 }
 
 /// 目录列表 API（支持共享目录与虚拟挂载）
@@ -478,11 +508,33 @@ pub async fn serve_file(
     };
 
     if !full_path.exists() || full_path.is_dir() {
+        return (
+            StatusCode::NOT_FOUND,
+            axum::Json(serde_json::json!({"error": "文件不存在"})),
+        )
+            .into_response();
+    }
+
+    // 权限校验：下载权限及扩展名限制
+    if let Some(perms) = get_root_permissions(&state, &query.root) {
+        if !perms.download {
             return (
-                StatusCode::NOT_FOUND,
-                axum::Json(serde_json::json!({"error": "文件不存在"})),
+                StatusCode::FORBIDDEN,
+                axum::Json(serde_json::json!({"error": "无文件下载权限"})),
             )
                 .into_response();
+        }
+        let filename_for_ext = full_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("");
+        if !check_download_ext(perms, filename_for_ext) {
+            return (
+                StatusCode::FORBIDDEN,
+                axum::Json(serde_json::json!({"error": "该文件类型不允许下载"})),
+            )
+                .into_response();
+        }
     }
 
     let filename = full_path
