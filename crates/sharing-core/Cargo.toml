@@ -1,0 +1,16 @@
+# sharing-core - 核心逻辑库
+# 配置管理、路径校验、文件扫描等
+
+[package]
+name = "sharing-core"
+version = "0.1.0"
+edition = "2021"
+description = "Sharing 核心逻辑库"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+anyhow = "1"
+tokio = { version = "1", features = ["fs", "sync"] }
+dirs = "5"
