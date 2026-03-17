@@ -82,6 +82,7 @@ function renderDirList() {
       <span class="path" title="${escapeHtml(dir.path)}">${escapeHtml(dir.path)}</span>
       <input type="text" class="alias-input" placeholder="别名（可选）" value="${escapeHtml(dir.alias || '')}" data-index="${index}">
       <input type="text" class="access-code-input" placeholder="访问码（可选）" value="${escapeHtml(dir.access_code || '')}" data-index="${index}" title="设置后需输入正确访问码才能访问">
+      <button type="button" class="btn-perms" data-index="${index}" data-type="dir" title="权限配置">权限</button>
       <button type="button" class="btn-browse" data-index="${index}" title="更换目录">浏览</button>
       <button type="button" class="btn-remove" data-index="${index}" title="移除">移除</button>
     `;
@@ -115,6 +116,86 @@ function renderDirList() {
   container.querySelectorAll('.btn-remove').forEach((btn) => {
     btn.addEventListener('click', () => removeDir(parseInt(btn.dataset.index, 10)));
   });
+  container.querySelectorAll('.btn-perms').forEach((btn) => {
+    btn.addEventListener('click', () => openPermsModal(parseInt(btn.dataset.index, 10), btn.dataset.type || 'dir'));
+  });
+}
+
+/** 权限配置弹窗：当前编辑的索引与类型 */
+let permsModalIndex = -1;
+let permsModalType = 'dir';
+
+/** 打开权限配置弹窗 */
+function openPermsModal(index, type) {
+  permsModalIndex = index;
+  permsModalType = type;
+  const perms = type === 'dir' ? sharedDirs[index]?.permissions : virtualMounts[index]?.permissions;
+  const p = perms || {};
+  document.getElementById('perm-download').checked = p.download !== false;
+  document.getElementById('perm-dir-download').checked = p.dir_download !== false;
+  document.getElementById('perm-preview').checked = p.preview !== false;
+  document.getElementById('perm-upload').checked = !!p.upload;
+  document.getElementById('perm-dir-upload').checked = !!p.dir_upload;
+  document.getElementById('perm-delete').checked = !!p.delete;
+  document.getElementById('perm-rename').checked = !!p.rename;
+  document.getElementById('perm-move').checked = !!p.move;
+  document.getElementById('perm-upload-max-mb').value = p.upload_max_file_mb ?? '';
+  document.getElementById('perm-upload-allowed').value = (p.upload_allowed_ext || []).join(', ');
+  document.getElementById('perm-upload-denied').value = (p.upload_denied_ext || []).join(', ');
+  document.getElementById('perm-download-allowed').value = (p.download_allowed_ext || []).join(', ');
+  document.getElementById('perm-download-denied').value = (p.download_denied_ext || []).join(', ');
+  document.getElementById('perm-dir-max-files').value = p.dir_download_max_files ?? '';
+  document.getElementById('perm-dir-max-size-mb').value = p.dir_download_max_size_mb ?? '';
+  document.getElementById('perm-preview-ext').value = (p.preview_extensions || []).join(', ');
+  document.getElementById('perms-overlay').style.display = 'flex';
+}
+
+/** 从权限表单收集数据并保存到当前项 */
+function savePermsFromModal() {
+  if (permsModalIndex < 0) return;
+  const toArr = (s) =>
+    (s || '')
+      .split(',')
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean);
+  const toNum = (s) => {
+    const n = parseInt(s, 10);
+    return isNaN(n) || n <= 0 ? null : n;
+  };
+  const perms = {
+    download: document.getElementById('perm-download').checked,
+    dir_download: document.getElementById('perm-dir-download').checked,
+    preview: document.getElementById('perm-preview').checked,
+    upload: document.getElementById('perm-upload').checked,
+    dir_upload: document.getElementById('perm-dir-upload').checked,
+    delete: document.getElementById('perm-delete').checked,
+    rename: document.getElementById('perm-rename').checked,
+    move: document.getElementById('perm-move').checked,
+    upload_max_file_mb: toNum(document.getElementById('perm-upload-max-mb').value),
+    upload_allowed_ext: toArr(document.getElementById('perm-upload-allowed').value) || null,
+    upload_denied_ext: toArr(document.getElementById('perm-upload-denied').value) || null,
+    download_allowed_ext: toArr(document.getElementById('perm-download-allowed').value) || null,
+    download_denied_ext: toArr(document.getElementById('perm-download-denied').value) || null,
+    dir_download_max_files: toNum(document.getElementById('perm-dir-max-files').value),
+    dir_download_max_size_mb: toNum(document.getElementById('perm-dir-max-size-mb').value),
+    preview_extensions: toArr(document.getElementById('perm-preview-ext').value) || null,
+  };
+  if (permsModalType === 'dir') {
+    sharedDirs[permsModalIndex].permissions = perms;
+  } else {
+    virtualMounts[permsModalIndex].permissions = perms;
+  }
+  document.getElementById('perms-overlay').style.display = 'none';
+  permsModalIndex = -1;
+}
+
+/** 关闭权限弹窗（save=true 时先保存再关闭） */
+function closePermsModal(save) {
+  if (save) savePermsFromModal();
+  else {
+    document.getElementById('perms-overlay').style.display = 'none';
+    permsModalIndex = -1;
+  }
 }
 
 /** 渲染虚拟挂载列表 */
@@ -139,6 +220,7 @@ function renderVirtList() {
       <input type="text" class="virt-alias-input" placeholder="别名" value="${escapeHtml(v.alias || '')}" data-index="${index}" style="width:80px">
       <input type="text" class="virt-access-code-input" placeholder="访问码（可选）" value="${escapeHtml(v.access_code || '')}" data-index="${index}" title="设置后需输入正确访问码才能访问" style="width:80px">
       <input type="datetime-local" class="virt-expires-input" value="${escapeHtml(v.expires_at ? v.expires_at.slice(0, 16) : '')}" data-index="${index}" title="过期时间（UTC），超时后自动下线" style="width:160px">
+      <button type="button" class="btn-perms" data-index="${index}" data-type="virt" title="权限配置">权限</button>
       <button type="button" class="btn-browse virt-browse" data-index="${index}" title="更换">浏览</button>
       <button type="button" class="btn-remove" data-index="${index}" title="移除">移除</button>
     `;
@@ -182,6 +264,83 @@ function renderVirtList() {
   container.querySelectorAll('.virt-item .btn-remove').forEach((btn) => {
     btn.addEventListener('click', () => removeVirt(parseInt(btn.dataset.index, 10)));
   });
+  container.querySelectorAll('#virt-list .btn-perms').forEach((btn) => {
+    btn.addEventListener('click', () => openPermsModal(parseInt(btn.dataset.index, 10), 'virt'));
+  });
+}
+
+/** 权限弹窗：当前编辑的 index 与 type */
+let permsEditIndex = -1;
+let permsEditType = 'dir';
+
+/** 打开权限配置弹窗 */
+function openPermsModal(index, type) {
+  permsEditIndex = index;
+  permsEditType = type;
+  const p = type === 'dir' ? sharedDirs[index]?.permissions : virtualMounts[index]?.permissions;
+  if (!p) return;
+  // 填充表单
+  document.getElementById('perm-download').checked = p.download !== false;
+  document.getElementById('perm-dir-download').checked = p.dir_download !== false;
+  document.getElementById('perm-preview').checked = p.preview !== false;
+  document.getElementById('perm-upload').checked = p.upload === true;
+  document.getElementById('perm-dir-upload').checked = p.dir_upload === true;
+  document.getElementById('perm-delete').checked = p.delete === true;
+  document.getElementById('perm-rename').checked = p.rename === true;
+  document.getElementById('perm-move').checked = p.move === true;
+  document.getElementById('perm-upload-max-mb').value = p.upload_max_file_mb != null ? p.upload_max_file_mb : '';
+  document.getElementById('perm-upload-allowed').value = (p.upload_allowed_ext || []).join(',');
+  document.getElementById('perm-upload-denied').value = (p.upload_denied_ext || []).join(',');
+  document.getElementById('perm-download-allowed').value = (p.download_allowed_ext || []).join(',');
+  document.getElementById('perm-download-denied').value = (p.download_denied_ext || []).join(',');
+  document.getElementById('perm-dir-max-files').value = p.dir_download_max_files != null ? p.dir_download_max_files : '';
+  document.getElementById('perm-dir-max-size-mb').value = p.dir_download_max_size_mb != null ? p.dir_download_max_size_mb : '';
+  document.getElementById('perm-preview-ext').value = (p.preview_extensions || []).join(',');
+  document.getElementById('perms-overlay').style.display = 'flex';
+}
+
+/** 从表单收集权限并关闭弹窗 */
+function closePermsModal(save) {
+  if (save && permsEditIndex >= 0) {
+    const perms = {
+      download: document.getElementById('perm-download').checked,
+      dir_download: document.getElementById('perm-dir-download').checked,
+      preview: document.getElementById('perm-preview').checked,
+      upload: document.getElementById('perm-upload').checked,
+      dir_upload: document.getElementById('perm-dir-upload').checked,
+      delete: document.getElementById('perm-delete').checked,
+      rename: document.getElementById('perm-rename').checked,
+      move: document.getElementById('perm-move').checked,
+      upload_max_file_mb: parseNum(document.getElementById('perm-upload-max-mb').value),
+      upload_allowed_ext: parseCommaList(document.getElementById('perm-upload-allowed').value),
+      upload_denied_ext: parseCommaList(document.getElementById('perm-upload-denied').value),
+      download_allowed_ext: parseCommaList(document.getElementById('perm-download-allowed').value),
+      download_denied_ext: parseCommaList(document.getElementById('perm-download-denied').value),
+      dir_download_max_files: parseNum(document.getElementById('perm-dir-max-files').value),
+      dir_download_max_size_mb: parseNum(document.getElementById('perm-dir-max-size-mb').value),
+      preview_extensions: parseCommaList(document.getElementById('perm-preview-ext').value),
+    };
+    if (permsEditType === 'dir' && sharedDirs[permsEditIndex]) {
+      sharedDirs[permsEditIndex].permissions = perms;
+    } else if (permsEditType === 'virt' && virtualMounts[permsEditIndex]) {
+      virtualMounts[permsEditIndex].permissions = perms;
+    }
+  }
+  document.getElementById('perms-overlay').style.display = 'none';
+  permsEditIndex = -1;
+}
+
+function parseNum(s) {
+  const n = parseInt(String(s).trim(), 10);
+  return isNaN(n) || n < 0 ? null : n;
+}
+
+function parseCommaList(s) {
+  const arr = String(s || '')
+    .split(',')
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
+  return arr.length ? arr : null;
 }
 
 function escapeHtml(s) {
@@ -521,4 +680,6 @@ document.addEventListener('DOMContentLoaded', () => {
       alert('清除失败: ' + String(e));
     }
   });
+  document.getElementById('perms-cancel')?.addEventListener('click', () => closePermsModal(false));
+  document.getElementById('perms-save')?.addEventListener('click', () => closePermsModal(true));
 });

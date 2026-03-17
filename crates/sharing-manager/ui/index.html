@@ -69,6 +69,53 @@
     </section>
   </div>
 
+  <!-- 权限配置弹窗 -->
+  <div id="perms-overlay" class="perms-overlay" style="display:none;">
+    <div class="perms-modal">
+      <h3>权限配置</h3>
+      <div class="perms-form">
+        <div class="perms-section">
+          <strong>基本权限</strong>
+          <label class="checkbox-label"><input type="checkbox" id="perm-download" checked> 文件下载</label>
+          <label class="checkbox-label"><input type="checkbox" id="perm-dir-download" checked> 目录下载</label>
+          <label class="checkbox-label"><input type="checkbox" id="perm-preview" checked> 预览</label>
+        </div>
+        <div class="perms-section">
+          <strong>写入权限</strong>
+          <label class="checkbox-label"><input type="checkbox" id="perm-upload"> 文件上传</label>
+          <label class="checkbox-label"><input type="checkbox" id="perm-dir-upload"> 目录上传</label>
+          <label class="checkbox-label"><input type="checkbox" id="perm-delete"> 删除</label>
+          <label class="checkbox-label"><input type="checkbox" id="perm-rename"> 重命名</label>
+          <label class="checkbox-label"><input type="checkbox" id="perm-move"> 移动</label>
+        </div>
+        <div class="perms-section">
+          <strong>上传限制</strong>
+          <input type="number" id="perm-upload-max-mb" placeholder="单文件最大 MB，空=不限制" min="0" style="width:100%;margin-bottom:0.5rem">
+          <input type="text" id="perm-upload-allowed" placeholder="上传白名单，逗号分隔，如 jpg,png" style="width:100%;margin-bottom:0.5rem">
+          <input type="text" id="perm-upload-denied" placeholder="上传黑名单，逗号分隔" style="width:100%">
+        </div>
+        <div class="perms-section">
+          <strong>下载限制</strong>
+          <input type="text" id="perm-download-allowed" placeholder="下载白名单，逗号分隔" style="width:100%;margin-bottom:0.5rem">
+          <input type="text" id="perm-download-denied" placeholder="下载黑名单，逗号分隔" style="width:100%">
+        </div>
+        <div class="perms-section">
+          <strong>目录下载限制</strong>
+          <input type="number" id="perm-dir-max-files" placeholder="单次最大文件数，空=不限制" min="0" style="width:100%;margin-bottom:0.5rem">
+          <input type="number" id="perm-dir-max-size-mb" placeholder="单次最大总大小 MB，空=不限制" min="0" style="width:100%">
+        </div>
+        <div class="perms-section">
+          <strong>预览</strong>
+          <input type="text" id="perm-preview-ext" placeholder="允许的扩展名，逗号分隔，如 txt,md,js,png,jpg" style="width:100%">
+        </div>
+      </div>
+      <div class="perms-actions">
+        <button id="perms-cancel" type="button">取消</button>
+        <button id="perms-save" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
   <script src="js/app.js"></script>
 </body>
 </html>
