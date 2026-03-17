@@ -1,0 +1,144 @@
+/* Sharing - 共享页面样式 */
+
+:root {
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --accent: #0f3460;
+    --text: #eaeaea;
+    --text-muted: #a0a0a0;
+    --border: #2a2a4a;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+}
+
+.header {
+    padding: 1.5rem 2rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+.header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+}
+
+.subtitle {
+    margin: 0.25rem 0 0;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.main {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 1.5rem 2rem;
+}
+
+.toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1rem;
+}
+
+.breadcrumb {
+    font-size: 0.9rem;
+    color: var(--text-muted);
+}
+
+.breadcrumb a {
+    color: var(--text);
+    text-decoration: none;
+}
+
+.breadcrumb a:hover {
+    text-decoration: underline;
+}
+
+.actions button {
+    background: var(--accent);
+    color: var(--text);
+    border: none;
+    padding: 0.4rem 0.8rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+
+.actions button:hover {
+    opacity: 0.9;
+}
+
+.file-list {
+    background: var(--surface);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+}
+
+.file-list .loading {
+    padding: 2rem;
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.file-item {
+    display: flex;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    text-decoration: none;
+    color: inherit;
+}
+
+.file-item:last-child {
+    border-bottom: none;
+}
+
+.file-item:hover {
+    background: var(--accent);
+}
+
+.file-item .icon {
+    margin-right: 0.75rem;
+    font-size: 1.2rem;
+}
+
+.file-item .name {
+    flex: 1;
+}
+
+.file-item .meta {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.root-selector ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.root-selector li {
+    padding: 0.5rem 0;
+}
+
+.root-selector a {
+    color: var(--text);
+    text-decoration: none;
+}
+
+.root-selector a:hover {
+    text-decoration: underline;
+}
