@@ -1,0 +1,10 @@
+# Sharing - 局域网文件共享软件
+# Workspace 根配置
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/sharing-core",
+    "crates/sharing-server",
+    "crates/sharing-manager/src-tauri",
+]
