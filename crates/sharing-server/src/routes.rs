@@ -1,15 +1,24 @@
 //! 路由定义
+//!
+//! Web 共享页来自 web-share 构建产物，通过 include_dir 内嵌
 
 use axum::{
+    extract::Path,
     http::header,
+    response::{IntoResponse, Response},
     routing::get,
     Router,
 };
+use include_dir::{Dir, File};
 use tower_http::cors::CorsLayer;
 
 use crate::handlers::{download_sharing, list_dir, list_roots, platform, serve_file, ServerState};
 use crate::zip_handler::serve_zip;
 use sharing_core::Config;
+
+/// 内嵌的 web-share 构建产物（由 build.rs 在构建前生成）
+#[allow(dead_code)]
+static WEB_DIST: Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../web-share/dist");
 
 /// 创建 Axum 路由
 pub fn create_router(config: Config) -> Router {
@@ -24,11 +33,10 @@ pub fn create_router(config: Config) -> Router {
         .route("/api/zip", get(serve_zip))
         .route("/api/platform", get(platform))
         .route("/api/download-sharing", get(download_sharing))
-        .route("/web/css/style.css", get(serve_css))
-        .route("/web/js/app.js", get(serve_js))
         .route("/", get(redirect_to_share))
-        .route("/share", get(serve_index))
-        .route("/share/*path", get(serve_index))
+        .route("/share", get(serve_share_index))
+        .route("/share/", get(serve_share_index))
+        .route("/share/*path", get(serve_share_path))
         .with_state(state)
         .layer(CorsLayer::permissive())
 }
@@ -38,24 +46,42 @@ async fn redirect_to_share() -> axum::response::Redirect {
     axum::response::Redirect::to("/share")
 }
 
-/// 提供 Web 前端页面（index.html）
-async fn serve_index() -> impl axum::response::IntoResponse {
-    let html = include_str!("../../../web/index.html");
+/// 提供共享页 index.html（/share、/share/）
+async fn serve_share_index() -> impl IntoResponse {
+    serve_share_html()
+}
+
+/// 处理 /share/*path：assets 下为静态文件，其余返回 index.html（SPA 回退）
+async fn serve_share_path(Path(path): Path<String>) -> Response {
+    let path = path.trim_start_matches('/');
+    if path.starts_with("assets/") {
+        if let Some(file) = WEB_DIST.get_file(path) {
+            return serve_embedded_file(path, file);
+        }
+    }
+    if let Some(file) = WEB_DIST.get_file(path) {
+        return serve_embedded_file(path, file);
+    }
+    serve_share_html().into_response()
+}
+
+fn serve_share_html() -> axum::response::Html<&'static str> {
+    let html = WEB_DIST
+        .get_file("index.html")
+        .and_then(|f| f.contents_utf8())
+        .unwrap_or(r#"<!DOCTYPE html><html><body>Sharing</body></html>"#);
     axum::response::Html(html)
 }
 
-/// 提供 CSS
-async fn serve_css() -> impl axum::response::IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../../../web/css/style.css"),
-    )
-}
-
-/// 提供 JS
-async fn serve_js() -> impl axum::response::IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
-        include_str!("../../../web/js/app.js"),
-    )
+fn serve_embedded_file(path: &str, file: &File) -> Response {
+    let contents = file.contents().to_vec();
+    let mime = mime_guess::from_path(path)
+        .first_raw()
+        .unwrap_or("application/octet-stream");
+    let mut res = Response::new(axum::body::Body::from(contents.into_iter().collect::<Vec<u8>>()));
+    res.headers_mut().insert(
+        header::CONTENT_TYPE,
+        mime.parse().unwrap_or_else(|_| "application/octet-stream".parse().unwrap()),
+    );
+    res
 }

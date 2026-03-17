@@ -162,6 +162,12 @@ Temporary Items
 # iCloud generated files
 *.icloud
 
+# Sharing 前端构建产物
+web-share/dist/
+web-share/node_modules/
+crates/sharing-manager/ui/dist/
+crates/sharing-manager/ui/node_modules/
+
 ### Node ###
 # Logs
 logs

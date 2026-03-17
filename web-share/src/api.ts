@@ -1,0 +1,79 @@
+/**
+ * Sharing 共享页 API 封装
+ * 对接后端 /api/roots、/api/list、/api/file、/api/zip、/api/platform、/api/download-sharing
+ */
+
+export interface RootInfo {
+  id: string
+  index?: number
+  alias?: string
+}
+
+export interface DirEntry {
+  name: string
+  path: string
+  is_dir: boolean
+  size?: number
+  modified?: string
+}
+
+export interface ListResponse {
+  path: string
+  entries: DirEntry[]
+}
+
+export interface PlatformInfo {
+  os: string
+  arch: string
+  platform: string
+}
+
+/** 获取共享根目录列表 */
+export async function fetchRoots(): Promise<RootInfo[]> {
+  const res = await fetch('/api/roots')
+  if (!res.ok) return [{ id: '0', index: 0, alias: '默认' }]
+  return res.json()
+}
+
+/** 设置访问码 Cookie（与后端 cookie 名称一致） */
+export function setAccessCodeCookie(root: string, code: string) {
+  const safeRoot = String(root).replace(':', '_')
+  document.cookie = `sharing_code_${safeRoot}=${encodeURIComponent(code)}; path=/; max-age=86400`
+}
+
+/** 请求目录列表（支持访问码：403 时需弹窗输入并重试） */
+export async function fetchList(
+  root: string,
+  path: string,
+  codeFromPrompt?: string | null
+): Promise<ListResponse> {
+  const params = new URLSearchParams({ root: String(root) })
+  if (path) params.set('path', path)
+  if (codeFromPrompt) params.set('code', codeFromPrompt)
+  const res = await fetch(`/api/list?${params}`, { credentials: 'include' })
+  if (res.status === 403) {
+    const body = await res.json().catch(() => ({}))
+    if (body.require_code) {
+      throw new Error('ACCESS_CODE_REQUIRED')
+    }
+  }
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+/** 获取文件下载 URL */
+export function fileUrl(root: string, path: string): string {
+  return `/api/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
+}
+
+/** 获取目录打包下载 URL */
+export function zipUrl(root: string, path: string): string {
+  return `/api/zip?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
+}
+
+/** 获取平台信息 */
+export async function fetchPlatform(): Promise<PlatformInfo> {
+  const res = await fetch('/api/platform')
+  if (!res.ok) throw new Error('Failed to fetch platform')
+  return res.json()
+}
