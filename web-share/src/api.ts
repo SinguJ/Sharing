@@ -269,14 +269,16 @@ export async function postExtractZip(
   return { ok: !!data.ok }
 }
 
-/** POST copy */
+/** POST copy - 支持 overwrite 覆盖已存在的目标 */
 export async function postCopy(
   root: string,
   targetPath: string,
   sourcePath: string,
+  overwrite = false,
   accessCode?: string | null
 ): Promise<{ ok: boolean }> {
   const params = new URLSearchParams({ path: targetPath })
+  if (overwrite) params.set('overwrite', 'true')
   const accessHeaders = await buildAccessHeaders(root, targetPath, accessCode)
   const res = await fetch(
     `/api/roots/${encodeURIComponent(root)}/items?${params}`,
