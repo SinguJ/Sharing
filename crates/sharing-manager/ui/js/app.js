@@ -85,9 +85,86 @@ function defaultPerms() {
   };
 }
 
-/** 权限配置弹窗：当前编辑的 vfsIndex, mountIndex, type */
+/** 权限配置弹窗：当前编辑的 vfsIndex, mountIndex */
 let permsEditVfsIndex = -1;
 let permsEditMountIndex = -1;
+
+/** 节点配置弹窗：当前编辑的 vfsIndex, mountIndex */
+let nodeConfigVfsIndex = -1;
+let nodeConfigMountIndex = -1;
+
+/** 打开节点配置弹窗 */
+function openNodeConfigModal(vfsIndex, mountIndex, path) {
+  nodeConfigVfsIndex = vfsIndex;
+  nodeConfigMountIndex = mountIndex;
+  const vfs = virtualFileSystems[vfsIndex];
+  const mount = vfs?.mounts?.[mountIndex];
+  if (!mount) return;
+
+  const segments = (path || '/').replace(/\/+/g, '/').split('/').filter(Boolean);
+  const id = segments.pop() || '';
+  const parentPath = segments.length ? '/' + segments.join('/') : '/';
+  const newPath = parentPath === '/' ? '/' + id : parentPath + '/' + id;
+
+  document.getElementById('node-config-id').value = id;
+  document.getElementById('node-config-name').value = mount.name || '';
+  document.getElementById('node-config-access').value = mount.access_code || '';
+  document.getElementById('node-config-expires').value = mount.expires_at ? mount.expires_at.slice(0, 16) : '';
+  document.getElementById('node-config-path').textContent = mount.real_path || '';
+  document.getElementById('node-config-path-group').style.display = 'block';
+  document.getElementById('node-config-perms-group').style.display = 'block';
+  document.getElementById('node-config-id-hint').textContent = '';
+  document.getElementById('node-config-name-hint').textContent = '';
+  document.getElementById('node-config-overlay').style.display = 'flex';
+
+  const idEl = document.getElementById('node-config-id');
+  const nameEl = document.getElementById('node-config-name');
+  const idHint = document.getElementById('node-config-id-hint');
+  const nameHint = document.getElementById('node-config-name-hint');
+
+  function updateHints() {
+    const idVal = idEl.value.trim();
+    const nameVal = nameEl.value.trim();
+    nameHint.textContent = !nameVal && idVal ? '将显示: ' + idVal : '';
+    nameHint.className = 'hint' + (!nameVal && idVal ? ' placeholder' : '');
+    idHint.textContent = !idVal && nameVal ? '将使用: ' + nameVal : '';
+    idHint.className = 'hint' + (!idVal && nameVal ? ' placeholder' : '');
+  }
+  idEl.oninput = nameEl.oninput = updateHints;
+  updateHints();
+}
+
+/** 保存节点配置 */
+function saveNodeConfig() {
+  if (nodeConfigVfsIndex < 0 || nodeConfigMountIndex < 0) return;
+  const vfs = virtualFileSystems[nodeConfigVfsIndex];
+  const mount = vfs?.mounts?.[nodeConfigMountIndex];
+  if (!mount) return;
+
+  const idVal = document.getElementById('node-config-id').value.trim();
+  const nameVal = document.getElementById('node-config-name').value.trim();
+  const currentLast = (mount.virtual_path || '/').replace(/\/+/g, '/').split('/').filter(Boolean).pop() || 'm';
+  const id = idVal || nameVal || currentLast;
+  const name = nameVal || null;
+
+  const segments = (mount.virtual_path || '/').replace(/\/+/g, '/').split('/').filter(Boolean);
+  segments.pop();
+  const parentPath = segments.length ? '/' + segments.join('/') : '/';
+  const newPath = parentPath === '/' ? '/' + id : parentPath + '/' + id;
+
+  mount.virtual_path = newPath;
+  mount.name = nameVal || null;
+  mount.access_code = document.getElementById('node-config-access').value.trim() || null;
+  const expVal = document.getElementById('node-config-expires').value.trim();
+  mount.expires_at = expVal ? expVal + ':00Z' : null;
+
+  document.getElementById('node-config-overlay').style.display = 'none';
+  nodeConfigVfsIndex = -1;
+  nodeConfigMountIndex = -1;
+  renderVfsDetailMounts();
+  renderVfsList();
+  renderMainVfsPlaceholder();
+}
 
 function openPermsModal(vfsIndex, mountIndex) {
   permsEditVfsIndex = vfsIndex;
@@ -368,7 +445,8 @@ function renderVfsTreeTableNode(node, depth, pathToMount, vfsIndex) {
   let actions = '';
   if (node.type !== 'root') {
     if (hasMount) {
-      actions = '<button type="button" class="btn-perms btn-small" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="权限">权限</button> ' +
+      actions = '<button type="button" class="btn-small tree-node-config" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" data-path="' + escapeHtml(node.path) + '" title="设置">设置</button> ' +
+        '<button type="button" class="btn-perms btn-small" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="权限">权限</button> ' +
         '<button type="button" class="btn-browse btn-small mount-browse" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="更换路径">浏览</button> ';
     }
     actions += '<button type="button" class="btn-remove btn-small tree-node-remove" data-path="' + escapeHtml(node.path) + '" title="删除">删除</button>';
@@ -437,6 +515,12 @@ function renderVfsDetailMounts() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       browseMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10));
+    });
+  });
+  container.querySelectorAll('.tree-node-config').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openNodeConfigModal(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10), btn.dataset.path);
     });
   });
   container.querySelectorAll('.btn-perms').forEach((btn) => {
@@ -784,6 +868,32 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('btn-add-mount-file-detail').addEventListener('click', () => {
     if (currentEditingVfsIndex >= 0) addMount(currentEditingVfsIndex, 'file');
+  });
+
+  document.getElementById('node-config-cancel').addEventListener('click', () => {
+    document.getElementById('node-config-overlay').style.display = 'none';
+    nodeConfigVfsIndex = -1;
+    nodeConfigMountIndex = -1;
+  });
+  document.getElementById('node-config-save').addEventListener('click', saveNodeConfig);
+  document.getElementById('node-config-browse').addEventListener('click', async () => {
+    if (nodeConfigMountIndex < 0) return;
+    const invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      const path = await invoke('open_folder_dialog');
+      if (!path) return;
+      virtualFileSystems[nodeConfigVfsIndex].mounts[nodeConfigMountIndex].real_path = path;
+      document.getElementById('node-config-path').textContent = path;
+    } catch (e) {
+      alert('选择失败: ' + String(e));
+    }
+  });
+  document.getElementById('node-config-perms-btn').addEventListener('click', () => {
+    document.getElementById('node-config-overlay').style.display = 'none';
+    openPermsModal(nodeConfigVfsIndex, nodeConfigMountIndex);
+    nodeConfigVfsIndex = -1;
+    nodeConfigMountIndex = -1;
   });
 
   document.addEventListener('visibilitychange', () => {

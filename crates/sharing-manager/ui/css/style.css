@@ -534,3 +534,17 @@ button.primary:hover:not(:disabled) {
   padding: 0.2rem 0.4rem;
   font-size: 0.8rem;
 }
+
+.path-display {
+  display: block;
+  font-size: 0.9rem;
+  color: #555;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 0.5rem;
+}
+.hint.placeholder {
+  color: #999;
+  font-style: italic;
+}

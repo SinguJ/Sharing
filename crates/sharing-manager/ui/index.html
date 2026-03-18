@@ -141,6 +141,45 @@
     </section>
   </div>
 
+  <!-- 节点配置弹窗（ID、名称、访问码、有效时间） -->
+  <div id="node-config-overlay" class="perms-overlay" style="display:none;">
+    <div class="perms-modal">
+      <h3>配置</h3>
+      <div class="perms-form">
+        <div class="form-group">
+          <label>目录 ID</label>
+          <input type="text" id="node-config-id" placeholder="路径上显示的名称，同级唯一">
+          <span class="hint" id="node-config-id-hint"></span>
+        </div>
+        <div class="form-group">
+          <label>名称</label>
+          <input type="text" id="node-config-name" placeholder="显示名称，空则使用 ID">
+          <span class="hint" id="node-config-name-hint"></span>
+        </div>
+        <div class="form-group">
+          <label>访问码</label>
+          <input type="text" id="node-config-access" placeholder="可选">
+        </div>
+        <div class="form-group">
+          <label>有效时间</label>
+          <input type="datetime-local" id="node-config-expires" placeholder="可选">
+        </div>
+        <div class="form-group" id="node-config-path-group" style="display:none;">
+          <label>真实路径</label>
+          <span id="node-config-path" class="path-display"></span>
+          <button type="button" class="btn-small" id="node-config-browse">浏览</button>
+        </div>
+        <div class="form-group" id="node-config-perms-group" style="display:none;">
+          <button type="button" class="btn-perms" id="node-config-perms-btn">权限配置</button>
+        </div>
+      </div>
+      <div class="perms-actions">
+        <button id="node-config-cancel" type="button">取消</button>
+        <button id="node-config-save" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 权限配置弹窗 -->
   <div id="perms-overlay" class="perms-overlay" style="display:none;">
     <div class="perms-modal">
