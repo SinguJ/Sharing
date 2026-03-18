@@ -13,7 +13,10 @@ use include_dir::{Dir, File};
 use tower_http::cors::CorsLayer;
 
 use crate::file_ops_handler::{delete_file, move_file, rename_file, serve_preview};
-use crate::handlers::{download_sharing, list_dir, list_roots, platform, serve_file, ServerState};
+use crate::handlers::{
+    download_sharing, get_protected_mounts, list_dir, list_roots, platform, serve_file,
+    ServerState,
+};
 use crate::items_handler::{
     delete_items, get_items, get_items_content, get_items_preview, head_items, patch_items,
     post_items_json,
@@ -35,6 +38,7 @@ pub fn create_router(config: Config) -> Router {
 
     Router::new()
         .route("/api/roots", get(list_roots))
+        .route("/api/roots/:root/protected-mounts", get(get_protected_mounts))
         .route("/api/roots/:root/items", get(get_items).head(head_items).post(post_items_json).patch(patch_items).delete(delete_items))
         .route("/api/roots/:root/items/content", get(get_items_content))
         .route("/api/roots/:root/items/preview", get(get_items_preview))

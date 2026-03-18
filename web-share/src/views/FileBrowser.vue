@@ -187,6 +187,7 @@ import {
   zipUrl,
   previewUrl,
   setAccessCodeCookie,
+  getAccessCodeFromCookie,
   fetchPlatform,
   uploadFile,
   uploadDir as apiUploadDir,
@@ -203,6 +204,8 @@ const error = ref('')
 const showWantSharing = ref(false)
 const accessCodeVisible = ref(false)
 const accessCodeInput = ref('')
+/** 403 时保存的 protected_mount_paths，用于重试时避免额外请求 */
+let lastProtectedPaths: string[] | null = null
 let accessCodeRetry: (() => void) | null = null
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const dirInputRef = ref<HTMLInputElement | null>(null)
@@ -229,11 +232,20 @@ async function runSearch() {
   loading.value = true
   error.value = ''
   try {
-    const data = await fetchSearch(currentRoot.value, q || undefined, ext || undefined)
+    const data = await fetchSearch(
+      currentRoot.value!,
+      q || undefined,
+      ext || undefined,
+      undefined,
+      lastProtectedPaths ?? undefined
+    )
     entries.value = data.entries
+    lastProtectedPaths = null
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e)
+    const err = e as Error & { protectedMountPaths?: string[] }
+    const msg = err.message
     if (msg === 'ACCESS_CODE_REQUIRED') {
+      lastProtectedPaths = err.protectedMountPaths ?? null
       accessCodeVisible.value = true
       accessCodeInput.value = ''
       accessCodeRetry = () => runSearch()
@@ -282,7 +294,7 @@ async function loadRoots() {
   }
 }
 
-async function loadList(retryWithCode?: string | null) {
+async function loadList(retryWithCode?: string | null, protectedPaths?: string[] | null) {
   if (!currentRoot.value) return
   loading.value = true
   error.value = ''
@@ -290,15 +302,19 @@ async function loadList(retryWithCode?: string | null) {
     const data = await fetchList(
       currentRoot.value,
       currentPath.value,
-      retryWithCode ?? undefined
+      retryWithCode ?? undefined,
+      protectedPaths ?? lastProtectedPaths ?? undefined
     )
     entries.value = data.entries
+    lastProtectedPaths = null
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e)
+    const err = e as Error & { protectedMountPaths?: string[] }
+    const msg = err.message
     if (msg === 'ACCESS_CODE_REQUIRED') {
+      lastProtectedPaths = err.protectedMountPaths ?? null
       accessCodeVisible.value = true
       accessCodeInput.value = ''
-      accessCodeRetry = () => loadList(accessCodeInput.value)
+      accessCodeRetry = () => loadList(accessCodeInput.value, lastProtectedPaths ?? undefined)
     } else {
       error.value = '加载失败: ' + msg
     }
@@ -383,15 +399,16 @@ async function onFileSelected(e: Event) {
   const files = input.files
   if (!files?.length || !currentRoot.value) return
   uploading.value = true
+  const code = getAccessCodeFromCookie(currentRoot.value)
   try {
     for (let i = 0; i < files.length; i++) {
       try {
-        await uploadFile(currentRoot.value, currentPath.value, files[i])
+        await uploadFile(currentRoot.value, currentPath.value, files[i], false, code)
       } catch (upErr) {
         const msg = upErr instanceof Error ? upErr.message : String(upErr)
         if (msg.includes('已存在') || msg.includes('overwrite')) {
           if (confirm(`${files[i].name} 已存在，是否覆盖？`)) {
-            await uploadFile(currentRoot.value, currentPath.value, files[i], true)
+            await uploadFile(currentRoot.value, currentPath.value, files[i], true, code)
           }
         } else {
           throw upErr
@@ -413,8 +430,9 @@ async function onDirSelected(e: Event) {
   const file = input.files?.[0]
   if (!file || !currentRoot.value) return
   uploading.value = true
+  const code = getAccessCodeFromCookie(currentRoot.value)
   try {
-    await apiUploadDir(currentRoot.value, currentPath.value, file)
+    await apiUploadDir(currentRoot.value, currentPath.value, file, code)
     input.value = ''
     await loadList()
   } catch (err) {

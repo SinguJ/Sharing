@@ -59,6 +59,30 @@ pub struct ListResponse {
     pub entries: Vec<DirEntry>,
 }
 
+/// 获取路径上需校验的挂载路径列表（供前端生成 X-Access-Code 用，不需鉴权）
+#[derive(Debug, Deserialize)]
+pub struct ProtectedMountsQuery {
+    pub path: Option<String>,
+}
+
+pub async fn get_protected_mounts(
+    State(state): State<ServerState>,
+    axum::extract::Path(root): axum::extract::Path<String>,
+    Query(query): Query<ProtectedMountsQuery>,
+) -> impl IntoResponse {
+    let path = query
+        .path
+        .as_deref()
+        .map(|p| normalize_mount_path(p))
+        .unwrap_or_else(|| "/".to_string());
+    let mut protected = vfs::collect_protected_mount_paths(&state.config, &root, &path)
+        .unwrap_or_default();
+    if get_required_access_code(&state, &root, &path).is_some() && !protected.iter().any(|p| p == "/") {
+        protected.insert(0, "/".to_string());
+    }
+    axum::Json(serde_json::json!({ "protected_mount_paths": protected }))
+}
+
 /// 获取可用共享根目录列表
 pub async fn list_roots(State(state): State<ServerState>) -> impl IntoResponse {
     let mut roots = Vec::<RootInfo>::new();
@@ -146,11 +170,13 @@ pub fn check_access_code(
         None => {
             let protected = vfs::collect_protected_mount_paths(&state.config, root, path);
             if protected.as_ref().map(|p| !p.is_empty()).unwrap_or(false) {
+                let pm = protected.unwrap_or_default();
                 return Err((
                     StatusCode::FORBIDDEN,
                     axum::Json(serde_json::json!({
                         "error": "需要访问码或访问码错误",
                         "require_code": true,
+                        "protected_mount_paths": pm,
                     })),
                 )
                     .into_response());
@@ -165,11 +191,13 @@ pub fn check_access_code(
             return Ok(());
         }
     }
+    let protected = vfs::collect_protected_mount_paths(&state.config, root, path).unwrap_or_default();
     Err((
         StatusCode::FORBIDDEN,
         axum::Json(serde_json::json!({
             "error": "需要访问码或访问码错误",
             "require_code": true,
+            "protected_mount_paths": protected,
         })),
     )
         .into_response())

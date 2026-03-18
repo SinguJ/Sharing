@@ -1,7 +1,13 @@
 /**
  * Sharing 共享页 API 封装
  * 对接后端 /api/roots、/api/list、/api/file、/api/zip、/api/platform、/api/download-sharing
+ * 访问码支持 X-Access-Code 加密传输（优先）或 query/cookie 明文（兼容）
  */
+
+import {
+  buildPatchAccessHeaders,
+  buildXAccessCodeHeader,
+} from './accessCodeEncrypt'
 
 export interface RootInfo {
   id: string
@@ -42,20 +48,127 @@ export function setAccessCodeCookie(root: string, code: string) {
   document.cookie = `sharing_code_${safeRoot}=${encodeURIComponent(code)}; path=/; max-age=86400`
 }
 
-/** 请求目录列表（支持访问码：403 时需弹窗输入并重试） */
+/** 从 Cookie 读取访问码 */
+export function getAccessCodeFromCookie(root: string): string | null {
+  const safeRoot = String(root).replace(':', '_')
+  const prefix = `sharing_code_${safeRoot}=`
+  const match = document.cookie
+    .split(';')
+    .map((s) => s.trim())
+    .find((s) => s.startsWith(prefix))
+  if (!match) return null
+  try {
+    return decodeURIComponent(match.slice(prefix.length))
+  } catch {
+    return null
+  }
+}
+
+/** 获取路径上受保护挂载列表（用于生成加密 Header） */
+export async function fetchProtectedMounts(
+  root: string,
+  path: string
+): Promise<string[]> {
+  const params = new URLSearchParams({ path: path || '/' })
+  const res = await fetch(
+    `/api/roots/${encodeURIComponent(root)}/protected-mounts?${params}`,
+    { credentials: 'include' }
+  )
+  if (!res.ok) return []
+  const data = (await res.json()) as { protected_mount_paths?: string[] }
+  return data.protected_mount_paths ?? []
+}
+
+/**
+ * 构建请求的 Headers：若有访问码则添加 X-Access-Code（加密），否则返回空对象
+ * @param protectedPathsFrom403 可选，403 响应中的 protected_mount_paths，用于重试时避免额外请求
+ */
+export async function buildAccessHeaders(
+  root: string,
+  path: string,
+  accessCode?: string | null,
+  protectedPathsFrom403?: string[] | null
+): Promise<Record<string, string>> {
+  const code = accessCode ?? getAccessCodeFromCookie(root)
+  if (!code) return {}
+
+  const protectedPaths =
+    protectedPathsFrom403 && protectedPathsFrom403.length > 0
+      ? protectedPathsFrom403
+      : await fetchProtectedMounts(root, path)
+  if (protectedPaths.length === 0) return {}
+
+  const header = await buildXAccessCodeHeader(code, protectedPaths, path || '/')
+  if (!header) return {}
+  return { 'X-Access-Code': header }
+}
+
+/**
+ * 构建 PATCH 请求的 Headers：X-Access-Code、X-Access-Code-Target
+ * 若有访问码且 from/to 路径有受保护挂载，则加密并返回；否则返回空对象
+ */
+export async function buildPatchAccessHeadersAsync(
+  root: string,
+  fromPath: string,
+  toPath: string,
+  accessCode?: string | null
+): Promise<Record<string, string>> {
+  const code = accessCode ?? getAccessCodeFromCookie(root)
+  if (!code) return {}
+
+  const [fromProtected, toProtected] = await Promise.all([
+    fetchProtectedMounts(root, fromPath),
+    fetchProtectedMounts(root, toPath),
+  ])
+  if (fromProtected.length === 0 && toProtected.length === 0) return {}
+
+  const headers = await buildPatchAccessHeaders(
+    code,
+    fromProtected,
+    toProtected,
+    fromPath || '/',
+    toPath || '/'
+  )
+  const out: Record<string, string> = {}
+  if (headers['X-Access-Code']) out['X-Access-Code'] = headers['X-Access-Code']
+  if (headers['X-Access-Code-Target']) out['X-Access-Code-Target'] = headers['X-Access-Code-Target']
+  return out
+}
+
+/**
+ * 请求目录列表（支持访问码）
+ * 优先使用 X-Access-Code 加密 Header；403 时抛出 ACCESS_CODE_REQUIRED，可由调用方弹窗输入后重试
+ * @param protectedFrom403 可选，403 响应中的 protected_mount_paths，用于重试时避免额外请求
+ */
 export async function fetchList(
   root: string,
   path: string,
-  codeFromPrompt?: string | null
+  codeFromPrompt?: string | null,
+  protectedFrom403?: string[] | null
 ): Promise<ListResponse> {
   const params = new URLSearchParams({ root: String(root) })
   if (path) params.set('path', path)
-  if (codeFromPrompt) params.set('code', codeFromPrompt)
-  const res = await fetch(`/api/list?${params}`, { credentials: 'include' })
+  const accessHeaders = await buildAccessHeaders(
+    root,
+    path,
+    codeFromPrompt,
+    protectedFrom403
+  )
+  const res = await fetch(`/api/list?${params}`, {
+    credentials: 'include',
+    headers: { ...accessHeaders },
+  })
   if (res.status === 403) {
-    const body = await res.json().catch(() => ({}))
+    const body = (await res.json().catch(() => ({}))) as {
+      require_code?: boolean
+      protected_mount_paths?: string[]
+    }
     if (body.require_code) {
-      throw new Error('ACCESS_CODE_REQUIRED')
+      const err = new Error('ACCESS_CODE_REQUIRED') as Error & {
+        protectedMountPaths?: string[]
+      }
+      err.protectedMountPaths = body.protected_mount_paths
+      throw err
     }
   }
   if (!res.ok) throw new Error(await res.text())
@@ -79,22 +192,25 @@ export async function fetchPlatform(): Promise<PlatformInfo> {
   return res.json()
 }
 
-/** 单文件上传，overwrite 为 true 时覆盖已存在文件 */
+/** 单文件上传，overwrite 为 true 时覆盖已存在文件；支持 X-Access-Code 加密 */
 export async function uploadFile(
   root: string,
   path: string,
   file: File,
-  overwrite = false
+  overwrite = false,
+  accessCode?: string | null
 ): Promise<{ ok: boolean; path?: string }> {
   const form = new FormData()
   form.append('root', root)
   form.append('path', path)
   if (overwrite) form.append('overwrite', 'true')
   form.append('file', file)
+  const accessHeaders = await buildAccessHeaders(root, path, accessCode)
   const res = await fetch('/api/file', {
     method: 'POST',
     body: form,
     credentials: 'include',
+    headers: { ...accessHeaders },
   })
   const data = (await res.json()) as { ok?: boolean; path?: string; error?: string }
   if (!res.ok) throw new Error(data.error || '上传失败')
@@ -106,16 +222,17 @@ export function previewUrl(root: string, path: string): string {
   return `/api/preview?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
 }
 
-/** 删除文件或目录 */
+/** 删除文件或目录；优先使用 X-Access-Code 加密（不再传 code 明文） */
 export async function deleteEntry(
   root: string,
   path: string,
   code?: string | null
 ): Promise<{ ok: boolean }> {
+  const accessHeaders = await buildAccessHeaders(root, path, code)
   const res = await fetch('/api/delete', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ root, path, code: code ?? undefined }),
+    headers: { 'Content-Type': 'application/json', ...accessHeaders },
+    body: JSON.stringify({ root, path }),
     credentials: 'include',
   })
   const data = (await res.json()) as { ok?: boolean; error?: string }
@@ -123,17 +240,18 @@ export async function deleteEntry(
   return { ok: !!data.ok }
 }
 
-/** 重命名文件或目录 */
+/** 重命名文件或目录；优先使用 X-Access-Code 加密（ legacy API 仅校验源路径） */
 export async function renameEntry(
   root: string,
   path: string,
   newName: string,
   code?: string | null
 ): Promise<{ ok: boolean }> {
+  const accessHeaders = await buildAccessHeaders(root, path, code)
   const res = await fetch('/api/rename', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ root, path, new_name: newName, code: code ?? undefined }),
+    headers: { 'Content-Type': 'application/json', ...accessHeaders },
+    body: JSON.stringify({ root, path, new_name: newName }),
     credentials: 'include',
   })
   const data = (await res.json()) as { ok?: boolean; error?: string }
@@ -141,17 +259,18 @@ export async function renameEntry(
   return { ok: !!data.ok }
 }
 
-/** 移动文件或目录 */
+/** 移动文件或目录；优先使用 X-Access-Code 加密（ legacy API 仅校验源路径） */
 export async function moveEntry(
   root: string,
   path: string,
   target: string,
   code?: string | null
 ): Promise<{ ok: boolean }> {
+  const accessHeaders = await buildAccessHeaders(root, path, code)
   const res = await fetch('/api/move', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ root, path, target, code: code ?? undefined }),
+    headers: { 'Content-Type': 'application/json', ...accessHeaders },
+    body: JSON.stringify({ root, path, target }),
     credentials: 'include',
   })
   const data = (await res.json()) as { ok?: boolean; error?: string }
@@ -159,57 +278,100 @@ export async function moveEntry(
   return { ok: !!data.ok }
 }
 
-/** 文件检索（基于索引，支持文件名、扩展名筛选） */
+/**
+ * 文件检索（基于索引，支持文件名、扩展名筛选）
+ * 检索路径为根目录 /，优先使用 X-Access-Code 加密 Header
+ * @param protectedFrom403 可选，403 响应中的 protected_mount_paths
+ */
 export async function fetchSearch(
   root: string,
   q?: string | null,
-  ext?: string | null
+  ext?: string | null,
+  codeFromPrompt?: string | null,
+  protectedFrom403?: string[] | null
 ): Promise<{ entries: DirEntry[] }> {
   const params = new URLSearchParams({ root: String(root) })
   if (q?.trim()) params.set('q', q.trim())
   if (ext?.trim()) params.set('ext', ext.trim())
-  const res = await fetch(`/api/search?${params}`, { credentials: 'include' })
+  const accessHeaders = await buildAccessHeaders(
+    root,
+    '/',
+    codeFromPrompt,
+    protectedFrom403
+  )
+  const res = await fetch(`/api/search?${params}`, {
+    credentials: 'include',
+    headers: { ...accessHeaders },
+  })
   if (res.status === 403) {
-    const body = await res.json().catch(() => ({}))
+    const body = (await res.json().catch(() => ({}))) as {
+      require_code?: boolean
+      protected_mount_paths?: string[]
+    }
     if (body.require_code) {
-      throw new Error('ACCESS_CODE_REQUIRED')
+      const err = new Error('ACCESS_CODE_REQUIRED') as Error & {
+        protectedMountPaths?: string[]
+      }
+      err.protectedMountPaths = body.protected_mount_paths
+      throw err
     }
   }
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
 
-/** RESTful：GET /api/roots/:root/items - 目录列表或文件元数据 */
+/**
+ * RESTful：GET /api/roots/:root/items - 目录列表或文件元数据
+ * 优先使用 X-Access-Code 加密 Header
+ */
 export async function fetchItems(
   root: string,
   path: string,
-  codeFromPrompt?: string | null
+  codeFromPrompt?: string | null,
+  protectedFrom403?: string[] | null
 ): Promise<{ type: string; path?: string; children?: DirEntry[]; name?: string; size?: number; modified?: string }> {
   const params = new URLSearchParams()
   if (path) params.set('path', path)
-  if (codeFromPrompt) params.set('code', codeFromPrompt)
+  const accessHeaders = await buildAccessHeaders(
+    root,
+    path,
+    codeFromPrompt,
+    protectedFrom403
+  )
   const q = params.toString()
   const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items${q ? `?${q}` : ''}`, {
     credentials: 'include',
+    headers: { ...accessHeaders },
   })
   if (res.status === 403) {
-    const body = await res.json().catch(() => ({}))
-    if (body.require_code) throw new Error('ACCESS_CODE_REQUIRED')
+    const body = (await res.json().catch(() => ({}))) as {
+      require_code?: boolean
+      protected_mount_paths?: string[]
+    }
+    if (body.require_code) {
+      const err = new Error('ACCESS_CODE_REQUIRED') as Error & {
+        protectedMountPaths?: string[]
+      }
+      err.protectedMountPaths = body.protected_mount_paths
+      throw err
+    }
   }
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
 
-/** RESTful：POST copy - 复制到目标目录 */
+/** RESTful：POST copy - 复制到目标目录；支持 X-Access-Code 加密 */
 export async function postCopy(
   root: string,
   targetPath: string,
-  sourcePath: string
+  sourcePath: string,
+  accessCode?: string | null
 ): Promise<{ ok: boolean }> {
   const params = new URLSearchParams({ path: targetPath })
+  const accessHeaders = await buildAccessHeaders(root, targetPath, accessCode)
   const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...accessHeaders },
     body: JSON.stringify({ action: 'copy', source_path: sourcePath }),
     credentials: 'include',
   })
@@ -218,16 +380,18 @@ export async function postCopy(
   return { ok: !!data.ok }
 }
 
-/** RESTful：POST mkdir - 创建目录 */
+/** RESTful：POST mkdir - 创建目录；支持 X-Access-Code 加密 */
 export async function postMkdir(
   root: string,
   parentPath: string,
-  folderName: string
+  folderName: string,
+  accessCode?: string | null
 ): Promise<{ ok: boolean }> {
   const params = new URLSearchParams({ path: parentPath })
+  const accessHeaders = await buildAccessHeaders(root, parentPath, accessCode)
   const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...accessHeaders },
     body: JSON.stringify({ action: 'mkdir', folder_name: folderName }),
     credentials: 'include',
   })
@@ -236,16 +400,18 @@ export async function postMkdir(
   return { ok: !!data.ok }
 }
 
-/** RESTful：POST touch - 创建空文件 */
+/** RESTful：POST touch - 创建空文件；支持 X-Access-Code 加密 */
 export async function postTouch(
   root: string,
   parentPath: string,
-  fileName: string
+  fileName: string,
+  accessCode?: string | null
 ): Promise<{ ok: boolean }> {
   const params = new URLSearchParams({ path: parentPath })
+  const accessHeaders = await buildAccessHeaders(root, parentPath, accessCode)
   const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...accessHeaders },
     body: JSON.stringify({ action: 'touch', file_name: fileName }),
     credentials: 'include',
   })
@@ -264,7 +430,7 @@ export function itemsPreviewUrl(root: string, path: string): string {
   return `/api/roots/${encodeURIComponent(root)}/items/preview?path=${encodeURIComponent(path)}`
 }
 
-/** RESTful：PATCH 重命名或移动，overwrite 为 true 时覆盖已存在目标 */
+/** RESTful：PATCH 重命名或移动，overwrite 为 true 时覆盖已存在目标；支持 X-Access-Code 双 Header */
 export async function patchItems(
   root: string,
   fromPath: string,
@@ -274,9 +440,10 @@ export async function patchItems(
 ): Promise<{ ok: boolean }> {
   const params = new URLSearchParams({ from: fromPath, to: toPath })
   if (overwrite) params.set('overwrite', 'true')
-  if (code) params.set('code', code)
+  const accessHeaders = await buildPatchAccessHeadersAsync(root, fromPath, toPath, code)
   const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
     method: 'PATCH',
+    headers: { ...accessHeaders },
     credentials: 'include',
   })
   const data = (await res.json()) as { ok?: boolean; error?: string }
@@ -284,16 +451,17 @@ export async function patchItems(
   return { ok: !!data.ok }
 }
 
-/** RESTful：DELETE 删除 */
+/** RESTful：DELETE 删除；优先使用 X-Access-Code 加密 */
 export async function deleteItems(
   root: string,
   path: string,
   code?: string | null
 ): Promise<{ ok: boolean }> {
   const params = new URLSearchParams({ path })
-  if (code) params.set('code', code)
+  const accessHeaders = await buildAccessHeaders(root, path, code)
   const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
     method: 'DELETE',
+    headers: { ...accessHeaders },
     credentials: 'include',
   })
   const data = (await res.json()) as { ok?: boolean; error?: string }
@@ -301,20 +469,23 @@ export async function deleteItems(
   return { ok: !!data.ok }
 }
 
-/** 目录上传（ZIP 文件） */
+/** 目录上传（ZIP 文件）；支持 X-Access-Code 加密 */
 export async function uploadDir(
   root: string,
   path: string,
-  zipFile: File
+  zipFile: File,
+  accessCode?: string | null
 ): Promise<{ ok: boolean }> {
   const form = new FormData()
   form.append('root', root)
   form.append('path', path)
   form.append('file', zipFile)
+  const accessHeaders = await buildAccessHeaders(root, path, accessCode)
   const res = await fetch('/api/dir-upload', {
     method: 'POST',
     body: form,
     credentials: 'include',
+    headers: { ...accessHeaders },
   })
   const data = (await res.json()) as { ok?: boolean; error?: string }
   if (!res.ok) throw new Error(data.error || '上传失败')
