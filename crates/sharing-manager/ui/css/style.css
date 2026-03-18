@@ -494,6 +494,18 @@ button.primary:hover:not(:disabled) {
   font-size: 0.85em;
 }
 
+/* 到期高亮 */
+.tree-node.expired {
+  background: #fff3e0;
+  padding-left: 0.25rem;
+  margin-left: -0.25rem;
+  border-left: 3px solid #ff9800;
+}
+.tree-table-row.expired {
+  background: #fff3e0;
+  box-shadow: inset 3px 0 0 #ff9800;
+}
+
 /* VFS 管理 TreeTable */
 .vfs-tree-container {
   border: 1px solid #eee;

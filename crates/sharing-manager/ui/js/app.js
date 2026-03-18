@@ -311,17 +311,26 @@ function mountsToTree(mounts) {
   return root;
 }
 
+/** 判断挂载点是否已过期 */
+function isMountExpired(expiresAt) {
+  if (!expiresAt) return false;
+  return new Date(expiresAt) < new Date();
+}
+
 /** 递归渲染树节点为 HTML */
 function renderTreeNode(node, depth = 0) {
   const indent = '  '.repeat(depth);
   const icon = node.type === 'dir' ? '📁' : node.type === 'file' ? '📄' : '📂';
   const label = node.name || node.id || node.path;
+  const expired = isMountExpired(node.expiresAt);
   let html = '';
 
   if (node.type !== 'root') {
     const hasAccessCode = node.accessCode ? ' <span class="tree-access-icon" title="访问码: ' + escapeHtml(node.accessCode) + '">🔒</span>' : '';
     const realPathTip = node.realPath ? ' title="' + escapeHtml(String(node.realPath)) + '"' : '';
-    html += '<div class="tree-node" data-path="' + escapeHtml(node.path) + '"' + realPathTip + '>' + indent + icon + ' ' + escapeHtml(label) + hasAccessCode + '</div>';
+    const expiredTip = expired ? ' title="已过期未启用"' : '';
+    const cls = 'tree-node' + (expired ? ' expired' : '');
+    html += '<div class="' + cls + '" data-path="' + escapeHtml(node.path) + '"' + realPathTip + expiredTip + '>' + indent + icon + ' ' + escapeHtml(label) + hasAccessCode + '</div>';
   }
 
   if (node.children && node.children.length > 0) {
@@ -436,11 +445,12 @@ function renderVfsTreeTableNode(node, depth, pathToMount, vfsIndex) {
   const label = node.name || node.id || node.path;
   const mountIndex = pathToMount.get(node.path);
   const hasMount = mountIndex >= 0;
-  const isExpanded = node.children?.length > 0;
+  const expired = isMountExpired(node.expiresAt);
   const row = document.createElement('div');
-  row.className = 'tree-table-row' + (selectedTreePath === node.path ? ' selected' : '') + (hasMount ? ' has-mount' : '');
+  row.className = 'tree-table-row' + (selectedTreePath === node.path ? ' selected' : '') + (hasMount ? ' has-mount' : '') + (expired ? ' expired' : '');
   row.dataset.path = node.path;
   row.style.paddingLeft = indent + 'px';
+  if (expired) row.title = '已过期未启用';
 
   let actions = '';
   if (node.type !== 'root') {
