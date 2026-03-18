@@ -244,6 +244,16 @@ pub fn collect_protected_mounts(
     })
 }
 
+/// 判断路径是否为虚拟目录（可列出子项但无真实挂载，禁止写入操作）
+pub fn is_virtual_dir(config: &Config, root: &str, path: &str) -> bool {
+    if resolve_path(config, root, path).is_some() {
+        return false;
+    }
+    list_dir(config, root, path, true)
+        .map(|e| !e.is_empty())
+        .unwrap_or(false)
+}
+
 /// 收集路径上所有带 access_code 的挂载的 virtual_path，按从根到叶顺序
 /// 挂载的 virtual_path 是请求路径的前缀时，该挂载需校验；按路径长度升序即从根到叶
 pub fn collect_protected_mount_paths(config: &Config, root: &str, path: &str) -> Option<Vec<String>> {

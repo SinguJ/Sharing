@@ -13,7 +13,7 @@ use serde::Deserialize;
 use std::path::Path as StdPath;
 
 use crate::handlers::{check_access_code, resolve_root_path, ServerState};
-use crate::vfs::{list_dir as vfs_list_dir, resolve_path};
+use crate::vfs::{is_virtual_dir, list_dir as vfs_list_dir, resolve_path};
 use crate::zip_handler;
 
 /// Items 查询参数
@@ -297,7 +297,12 @@ async fn post_items_multipart_impl(
 
     let (target_dir, perms) = match resolve_root_path(&state, &root, &path) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "目标路径不存在"),
+        None => {
+            if is_virtual_dir(&state.config, &root, &path) {
+                return json_err(StatusCode::FORBIDDEN, "虚拟目录不可作为上传或操作目标");
+            }
+            return json_err(StatusCode::NOT_FOUND, "目标路径不存在");
+        }
     };
 
     if !target_dir.is_dir() || !target_dir.exists() {
@@ -422,7 +427,12 @@ async fn post_items_json_impl(
 
     let (target_dir, perms) = match resolve_root_path(&state, &root, &path) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "目标路径不存在"),
+        None => {
+            if is_virtual_dir(&state.config, &root, &path) {
+                return json_err(StatusCode::FORBIDDEN, "虚拟目录不可作为上传或操作目标");
+            }
+            return json_err(StatusCode::NOT_FOUND, "目标路径不存在");
+        }
     };
     if !target_dir.is_dir() {
         return json_err(StatusCode::BAD_REQUEST, "目标不是目录");
@@ -436,7 +446,12 @@ async fn post_items_json_impl(
             let src_norm = normalize_path(&source_path);
             let (src_real, _) = match resolve_root_path(&state, &root, &src_norm) {
                 Some(p) => p,
-                None => return json_err(StatusCode::NOT_FOUND, "源路径不存在"),
+                None => {
+                    if is_virtual_dir(&state.config, &root, &src_norm) {
+                        return json_err(StatusCode::FORBIDDEN, "虚拟目录不可修改");
+                    }
+                    return json_err(StatusCode::NOT_FOUND, "源路径不存在");
+                }
             };
             if !src_real.exists() {
                 return json_err(StatusCode::NOT_FOUND, "源路径不存在");
@@ -554,7 +569,12 @@ pub async fn patch_items(
 
     let (full_path, perms) = match resolve_root_path(&state, &root, &from_norm) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "源路径不存在"),
+        None => {
+            if is_virtual_dir(&state.config, &root, &from_norm) {
+                return json_err(StatusCode::FORBIDDEN, "虚拟目录不可修改");
+            }
+            return json_err(StatusCode::NOT_FOUND, "源路径不存在");
+        }
     };
     if !perms.rename && !perms.r#move {
         return json_err(StatusCode::FORBIDDEN, "无重命名或移动权限");
@@ -562,7 +582,12 @@ pub async fn patch_items(
 
     let (target_path, _) = match resolve_root_path(&state, &root, &to_norm) {
         Some(p) => p,
-        None => return json_err(StatusCode::FORBIDDEN, "目标路径无效"),
+        None => {
+            if is_virtual_dir(&state.config, &root, &to_norm) {
+                return json_err(StatusCode::FORBIDDEN, "虚拟目录不可作为操作目标");
+            }
+            return json_err(StatusCode::FORBIDDEN, "目标路径无效");
+        }
     };
 
     if !full_path.exists() {
@@ -611,7 +636,12 @@ pub async fn delete_items(
 
     let (full_path, perms) = match resolve_root_path(&state, &root, &path) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "路径不存在"),
+        None => {
+            if is_virtual_dir(&state.config, &root, &path) {
+                return json_err(StatusCode::FORBIDDEN, "虚拟目录不可修改");
+            }
+            return json_err(StatusCode::NOT_FOUND, "路径不存在");
+        }
     };
     if !perms.delete {
         return json_err(StatusCode::FORBIDDEN, "无删除权限");
