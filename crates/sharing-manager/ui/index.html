@@ -111,7 +111,8 @@
         <div id="panel-cache" class="settings-panel">
           <section class="card">
             <h2>缓存</h2>
-            <p class="hint">目录打包下载缓存，可手动清除以释放磁盘空间。</p>
+            <p class="hint">目录打包下载时，总大小 &lt; 1GB 的 ZIP 会暂存于本地缓存目录，以加快重复下载。关机或手动清除时删除。</p>
+            <p class="hint">缓存路径由系统临时目录决定，清除后不影响已有文件。</p>
             <button id="btn-clear-cache-settings" type="button">清除缓存</button>
           </section>
         </div>

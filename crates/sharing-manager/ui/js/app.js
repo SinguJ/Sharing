@@ -326,8 +326,8 @@ function renderTreeNode(node, depth = 0) {
   let html = '';
 
   if (node.type !== 'root') {
-    const hasAccessCode = node.accessCode ? ' <span class="tree-access-icon" title="访问码: ' + escapeHtml(node.accessCode) + '">🔒</span>' : '';
-    const realPathTip = node.realPath ? ' title="' + escapeHtml(String(node.realPath)) + '"' : '';
+    const hasAccessCode = node.accessCode ? ' <span class="tree-access-icon" title="访问码: ' + escapeHtml(node.accessCode) + '" aria-label="有访问码">🔒</span>' : '';
+    const realPathTip = node.realPath ? ' title="真实路径: ' + escapeHtml(String(node.realPath)) + '"' : '';
     const expiredTip = expired ? ' title="已过期未启用"' : '';
     const cls = 'tree-node' + (expired ? ' expired' : '');
     html += '<div class="' + cls + '" data-path="' + escapeHtml(node.path) + '"' + realPathTip + expiredTip + '>' + indent + icon + ' ' + escapeHtml(label) + hasAccessCode + '</div>';
@@ -462,8 +462,8 @@ function renderVfsTreeTableNode(node, depth, pathToMount, vfsIndex) {
     actions += '<button type="button" class="btn-remove btn-small tree-node-remove" data-path="' + escapeHtml(node.path) + '" title="删除">删除</button>';
   }
 
-  const accessIcon = node.accessCode ? '<span class="tree-access-icon" title="访问码: ' + escapeHtml(node.accessCode) + '">🔒</span>' : '';
-  const realPathTip = node.realPath ? ' title="' + escapeHtml(String(node.realPath)) + '"' : '';
+  const accessIcon = node.accessCode ? '<span class="tree-access-icon" title="访问码: ' + escapeHtml(node.accessCode) + '" aria-label="有访问码">🔒</span>' : '';
+  const realPathTip = node.realPath ? ' title="真实路径: ' + escapeHtml(String(node.realPath)) + '"' : '';
   row.innerHTML = '<span class="tree-table-label"' + realPathTip + '>' + icon + ' ' + escapeHtml(label) + accessIcon + '</span>' +
     '<span class="tree-table-actions">' + actions + '</span>';
 
