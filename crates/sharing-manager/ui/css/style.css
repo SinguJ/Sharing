@@ -493,3 +493,44 @@ button.primary:hover:not(:disabled) {
   margin-left: 0.25rem;
   font-size: 0.85em;
 }
+
+/* VFS 管理 TreeTable */
+.vfs-tree-container {
+  border: 1px solid #eee;
+  border-radius: 4px;
+  background: #fff;
+  margin-bottom: 0.5rem;
+  min-height: 80px;
+}
+.tree-table-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid #f0f0f0;
+  cursor: pointer;
+}
+.tree-table-row:hover {
+  background: #f9f9f9;
+}
+.tree-table-row.selected {
+  background: #e8f4fc;
+}
+.tree-table-row.root-row {
+  font-weight: 500;
+}
+.tree-table-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-table-actions {
+  flex-shrink: 0;
+  display: flex;
+  gap: 0.25rem;
+}
+.tree-table-actions .btn-small {
+  padding: 0.2rem 0.4rem;
+  font-size: 0.8rem;
+}

@@ -324,6 +324,7 @@ function renderVfsList() {
 /** 打开 VFS 管理界面 */
 function openVfsDetail(vfsIndex) {
   currentEditingVfsIndex = vfsIndex;
+  selectedTreePath = '/';
   const vfs = virtualFileSystems[vfsIndex];
   document.getElementById('vfs-detail-name').value = vfs.name || '';
   renderVfsDetailMounts();
@@ -338,102 +339,130 @@ function closeVfsDetail() {
   renderVfsList();
 }
 
-/** 渲染 VFS 管理界面的挂载列表 */
+/** 当前在 TreeTable 中选中的路径（用于添加时的父路径） */
+let selectedTreePath = '/';
+
+/** 为树节点附加挂载的 mountIndex 映射（path -> mountIndex） */
+function buildPathToMountIndex(mounts) {
+  const map = new Map();
+  (mounts || []).forEach((m, i) => {
+    const p = (m.virtual_path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+    map.set(p, i);
+  });
+  return map;
+}
+
+/** 递归渲染 VFS 管理界面的 TreeTable 节点 */
+function renderVfsTreeTableNode(node, depth, pathToMount, vfsIndex) {
+  const indent = 20 * depth;
+  const icon = node.type === 'dir' ? '📁' : node.type === 'file' ? '📄' : '📂';
+  const label = node.name || node.id || node.path;
+  const mountIndex = pathToMount.get(node.path);
+  const hasMount = mountIndex >= 0;
+  const isExpanded = node.children?.length > 0;
+  const row = document.createElement('div');
+  row.className = 'tree-table-row' + (selectedTreePath === node.path ? ' selected' : '') + (hasMount ? ' has-mount' : '');
+  row.dataset.path = node.path;
+  row.style.paddingLeft = indent + 'px';
+
+  let actions = '';
+  if (node.type !== 'root') {
+    if (hasMount) {
+      actions = '<button type="button" class="btn-perms btn-small" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="权限">权限</button> ' +
+        '<button type="button" class="btn-browse btn-small mount-browse" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="更换路径">浏览</button> ';
+    }
+    actions += '<button type="button" class="btn-remove btn-small tree-node-remove" data-path="' + escapeHtml(node.path) + '" title="删除">删除</button>';
+  }
+
+  const accessIcon = node.accessCode ? '<span class="tree-access-icon" title="访问码: ' + escapeHtml(node.accessCode) + '">🔒</span>' : '';
+  const realPathTip = node.realPath ? ' title="' + escapeHtml(String(node.realPath)) + '"' : '';
+  row.innerHTML = '<span class="tree-table-label"' + realPathTip + '>' + icon + ' ' + escapeHtml(label) + accessIcon + '</span>' +
+    '<span class="tree-table-actions">' + actions + '</span>';
+
+  return row;
+}
+
+/** 渲染 VFS 管理界面的 TreeTable（可折叠） */
 function renderVfsDetailMounts() {
-  const container = document.getElementById('vfs-detail-mounts');
+  const container = document.getElementById('vfs-tree-container');
   if (!container || currentEditingVfsIndex < 0) return;
 
   const vfs = virtualFileSystems[currentEditingVfsIndex];
   const vi = currentEditingVfsIndex;
+  const mounts = vfs.mounts || [];
 
   container.innerHTML = '';
-  container.className = 'vfs-mounts';
 
-  if (!vfs.mounts || vfs.mounts.length === 0) {
+  if (mounts.length === 0) {
     container.innerHTML = '<p class="dir-empty">暂无挂载，点击下方按钮添加。</p>';
-  } else {
-    vfs.mounts.forEach((mount, mountIndex) => {
-      const item = document.createElement('div');
-      item.className = 'dir-item mount-item';
-      item.dataset.vfsIndex = vi;
-      item.dataset.mountIndex = mountIndex;
-      item.innerHTML = `
-        <input type="checkbox" class="mount-enabled" ${mount.enabled !== false ? 'checked' : ''} data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="启用">
-        <input type="text" class="mount-path-input" placeholder="/虚拟路径" value="${escapeHtml(mount.virtual_path || '/')}" data-vfs-index="${vi}" data-mount-index="${mountIndex}" style="width:100px">
-        <span class="path" title="${escapeHtml(mount.real_path)}">→ ${escapeHtml(mount.real_path)}</span>
-        <input type="text" class="mount-name-input" placeholder="名称" value="${escapeHtml(mount.name || '')}" data-vfs-index="${vi}" data-mount-index="${mountIndex}" style="width:80px">
-        <input type="text" class="mount-access-input" placeholder="访问码（可选）" value="${escapeHtml(mount.access_code || '')}" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="该挂载的访问码" style="width:80px">
-        <input type="datetime-local" class="mount-expires-input" value="${escapeHtml(mount.expires_at ? mount.expires_at.slice(0, 16) : '')}" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="过期时间" style="width:160px">
-        <button type="button" class="btn-perms" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="权限">权限</button>
-        <button type="button" class="btn-browse mount-browse" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="更换">浏览</button>
-        <button type="button" class="btn-remove" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="移除挂载">移除</button>
-      `;
-      container.appendChild(item);
-    });
+    selectedTreePath = '/';
+    return;
   }
 
-  bindMountItemEvents(container);
-}
+  const tree = mountsToTree(mounts);
+  const pathToMount = buildPathToMountIndex(mounts);
 
-/** 绑定挂载条目的交互事件 */
-function bindMountItemEvents(container) {
-  if (!container) return;
-  container.querySelectorAll('.mount-enabled').forEach((cb) => {
-    cb.addEventListener('change', (e) => {
-      const vi = parseInt(e.target.dataset.vfsIndex, 10);
-      const mi = parseInt(e.target.dataset.mountIndex, 10);
-      if (virtualFileSystems[vi]?.mounts?.[mi]) virtualFileSystems[vi].mounts[mi].enabled = e.target.checked;
-    });
-  });
-  container.querySelectorAll('.mount-path-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const vi = parseInt(e.target.dataset.vfsIndex, 10);
-      const mi = parseInt(e.target.dataset.mountIndex, 10);
-      const v = e.target.value.trim() || '/';
-      const overlap = checkMountOverlap(v, vi, mi);
-      if (overlap && !confirm(`路径 "${v}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`)) {
-        input.value = virtualFileSystems[vi].mounts[mi].virtual_path || '/';
-        return;
-      }
-      virtualFileSystems[vi].mounts[mi].virtual_path = v;
-    });
-  });
-  container.querySelectorAll('.mount-name-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const vi = parseInt(e.target.dataset.vfsIndex, 10);
-      const mi = parseInt(e.target.dataset.mountIndex, 10);
-      if (virtualFileSystems[vi]?.mounts?.[mi]) virtualFileSystems[vi].mounts[mi].name = input.value.trim() || null;
-    });
-  });
-  container.querySelectorAll('.mount-access-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const vi = parseInt(e.target.dataset.vfsIndex, 10);
-      const mi = parseInt(e.target.dataset.mountIndex, 10);
-      if (virtualFileSystems[vi]?.mounts?.[mi]) virtualFileSystems[vi].mounts[mi].access_code = input.value.trim() || null;
-    });
-  });
-  container.querySelectorAll('.mount-expires-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const vi = parseInt(e.target.dataset.vfsIndex, 10);
-      const mi = parseInt(e.target.dataset.mountIndex, 10);
-      const v = e.target.value.trim();
-      if (virtualFileSystems[vi]?.mounts?.[mi]) virtualFileSystems[vi].mounts[mi].expires_at = v ? v + ':00Z' : null;
-    });
-  });
+  function appendNode(node, depth) {
+    if (node.type === 'root') {
+      const rootRow = document.createElement('div');
+      rootRow.className = 'tree-table-row root-row' + (selectedTreePath === '/' ? ' selected' : '');
+      rootRow.dataset.path = '/';
+      rootRow.innerHTML = '<span class="tree-table-label">📂 / （根）</span><span class="tree-table-actions"></span>';
+      rootRow.addEventListener('click', (e) => {
+        if (!e.target.closest('button')) {
+          selectedTreePath = '/';
+          renderVfsDetailMounts();
+        }
+      });
+      container.appendChild(rootRow);
+    } else {
+      const row = renderVfsTreeTableNode(node, depth, pathToMount, vi);
+      row.addEventListener('click', (e) => {
+        if (!e.target.closest('button')) {
+          selectedTreePath = node.path;
+          renderVfsDetailMounts();
+        }
+      });
+      container.appendChild(row);
+    }
+    if (node.children?.length) {
+      node.children.sort((a, b) => (a.id || '').localeCompare(b.id || ''));
+      node.children.forEach((c) => appendNode(c, depth + 1));
+    }
+  }
+
+  appendNode(tree, 0);
+
   container.querySelectorAll('.mount-browse').forEach((btn) => {
-    btn.addEventListener('click', () =>
-      browseMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
-    );
-  });
-  container.querySelectorAll('.btn-perms').forEach((btn) => {
-    btn.addEventListener('click', () =>
-      openPermsModal(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
-    );
-  });
-  container.querySelectorAll('.mount-item .btn-remove').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      removeMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10));
+      browseMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10));
+    });
+  });
+  container.querySelectorAll('.btn-perms').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openPermsModal(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10));
+    });
+  });
+  container.querySelectorAll('.tree-node-remove').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const path = btn.dataset.path;
+      const pathPrefix = path === '/' ? '/' : path + '/';
+      const toRemove = mounts
+        .map((m, i) => {
+          const p = (m.virtual_path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+          return { i, p, match: p === path || p.startsWith(pathPrefix) };
+        })
+        .filter((x) => x.match)
+        .sort((a, b) => b.i - a.i);
+      if (toRemove.length === 0) return;
+      const msg = toRemove.length === 1 ? '确定删除此挂载？' : '确定删除此节点及其下 ' + toRemove.length + ' 个挂载？';
+      if (!confirm(msg)) return;
+      toRemove.forEach(({ i }) => virtualFileSystems[vi].mounts.splice(i, 1));
+      renderVfsDetailMounts();
+      renderVfsList();
     });
   });
 }
@@ -539,7 +568,8 @@ async function addMount(vfsIndex, type) {
     const path = type === 'dir' ? await invoke('open_folder_dialog') : await invoke('open_file_dialog');
     if (!path) return;
     const name = path.replace(/^.*[/\\]/, '') || 'mount';
-    const virtualPath = '/' + name;
+    const parent = (selectedTreePath === '/' ? '' : selectedTreePath.replace(/\/$/, ''));
+    const virtualPath = parent ? parent + '/' + name : '/' + name;
     const overlap = checkMountOverlap(virtualPath, vfsIndex, -1);
     if (overlap && !confirm(`路径 "${virtualPath}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`)) {
       return;
