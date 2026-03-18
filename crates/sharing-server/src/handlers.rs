@@ -126,7 +126,7 @@ fn extract_provided_code(
     None
 }
 
-/// 校验访问码（简化版：沿用明文校验，Access 模块接入后替换）
+/// 校验访问码：优先 X-Access-Code 加密凭证，否则回退到 query/cookie 明文
 pub fn check_access_code(
     state: &ServerState,
     root: &str,
@@ -134,6 +134,14 @@ pub fn check_access_code(
     headers: &HeaderMap,
     query_code: Option<&String>,
 ) -> Result<(), Response> {
+    if headers.get("X-Access-Code").is_some() {
+        if let Err(resp) = crate::access::verify_access_encrypted(&state.config, root, path, headers)
+        {
+            return Err(resp);
+        }
+        return Ok(());
+    }
+
     let required = match get_required_access_code(state, root, path) {
         None => {
             let protected = vfs::collect_protected_mount_paths(&state.config, root, path);

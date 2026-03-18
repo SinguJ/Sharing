@@ -2,7 +2,9 @@
 //!
 //! 提供基于 Axum 的 HTTP 服务，支持目录浏览与文件下载。
 
+mod access;
 mod file_ops_handler;
+mod items_handler;
 mod handlers;
 mod index;
 mod routes;

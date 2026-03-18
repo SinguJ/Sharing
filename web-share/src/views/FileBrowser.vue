@@ -377,7 +377,7 @@ function triggerDirUpload() {
   dirInputRef.value?.click()
 }
 
-/** 文件选择后上传 */
+/** 文件选择后上传（409 时弹窗确认是否覆盖） */
 async function onFileSelected(e: Event) {
   const input = e.target as HTMLInputElement
   const files = input.files
@@ -385,7 +385,18 @@ async function onFileSelected(e: Event) {
   uploading.value = true
   try {
     for (let i = 0; i < files.length; i++) {
-      await uploadFile(currentRoot.value, currentPath.value, files[i])
+      try {
+        await uploadFile(currentRoot.value, currentPath.value, files[i])
+      } catch (upErr) {
+        const msg = upErr instanceof Error ? upErr.message : String(upErr)
+        if (msg.includes('已存在') || msg.includes('overwrite')) {
+          if (confirm(`${files[i].name} 已存在，是否覆盖？`)) {
+            await uploadFile(currentRoot.value, currentPath.value, files[i], true)
+          }
+        } else {
+          throw upErr
+        }
+      }
     }
     input.value = ''
     await loadList()

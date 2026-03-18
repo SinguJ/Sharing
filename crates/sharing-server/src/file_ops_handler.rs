@@ -51,8 +51,8 @@ pub struct PreviewQuery {
     pub code: Option<String>,
 }
 
-/// 检查扩展名是否在预览白名单内
-fn check_preview_ext(perms: &sharing_core::DirPermissions, filename: &str) -> bool {
+/// 检查扩展名是否在预览白名单内（供 items_handler 复用）
+pub fn check_preview_ext(perms: &sharing_core::DirPermissions, filename: &str) -> bool {
     let ext = filename
         .rsplit('.')
         .next()

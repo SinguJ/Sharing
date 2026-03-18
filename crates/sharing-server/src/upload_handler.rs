@@ -36,7 +36,7 @@ fn check_upload_ext(
 }
 
 /// 单文件上传 API：POST /api/file
-/// multipart 字段：root, path（目标目录），file（文件）
+/// multipart 字段：root, path（目标目录），file（文件），overwrite?（可选，为 true 时覆盖已存在文件）
 pub async fn upload_file(
     State(state): State<ServerState>,
     headers: HeaderMap,
@@ -53,6 +53,10 @@ pub async fn upload_file(
         });
     let root = extract_multipart_string(&mut multipart, "root").await;
     let path = extract_multipart_string(&mut multipart, "path").await.unwrap_or_default();
+    let overwrite = extract_multipart_string(&mut multipart, "overwrite")
+        .await
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(false);
     let (file_data, filename) = extract_multipart_file(&mut multipart, "file").await;
 
     let root = match root {
@@ -111,6 +115,10 @@ pub async fn upload_file(
         .and_then(|n| n.to_str())
         .unwrap_or("upload");
     let target_path = target_dir.join(safe_name);
+
+    if target_path.exists() && !overwrite {
+        return json_err(StatusCode::CONFLICT, "目标文件已存在，请传 overwrite=true 覆盖");
+    }
 
     match std::fs::write(&target_path, &file_data) {
         Ok(_) => (
@@ -269,7 +277,8 @@ async fn extract_multipart_string(mp: &mut Multipart, name: &str) -> Option<Stri
     None
 }
 
-async fn extract_multipart_file(mp: &mut Multipart, name: &str) -> (Option<Vec<u8>>, Option<String>) {
+/// 从 multipart 中提取指定名字的文件字段（供 items_handler 复用）
+pub async fn extract_multipart_file(mp: &mut Multipart, name: &str) -> (Option<Vec<u8>>, Option<String>) {
     while let Ok(Some(field)) = mp.next_field().await {
         if field.name().as_deref() == Some(name) {
             let filename = field.file_name().map(String::from);

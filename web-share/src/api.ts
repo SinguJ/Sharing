@@ -79,15 +79,17 @@ export async function fetchPlatform(): Promise<PlatformInfo> {
   return res.json()
 }
 
-/** 单文件上传 */
+/** 单文件上传，overwrite 为 true 时覆盖已存在文件 */
 export async function uploadFile(
   root: string,
   path: string,
-  file: File
+  file: File,
+  overwrite = false
 ): Promise<{ ok: boolean; path?: string }> {
   const form = new FormData()
   form.append('root', root)
   form.append('path', path)
+  if (overwrite) form.append('overwrite', 'true')
   form.append('file', file)
   const res = await fetch('/api/file', {
     method: 'POST',
@@ -175,6 +177,128 @@ export async function fetchSearch(
   }
   if (!res.ok) throw new Error(await res.text())
   return res.json()
+}
+
+/** RESTful：GET /api/roots/:root/items - 目录列表或文件元数据 */
+export async function fetchItems(
+  root: string,
+  path: string,
+  codeFromPrompt?: string | null
+): Promise<{ type: string; path?: string; children?: DirEntry[]; name?: string; size?: number; modified?: string }> {
+  const params = new URLSearchParams()
+  if (path) params.set('path', path)
+  if (codeFromPrompt) params.set('code', codeFromPrompt)
+  const q = params.toString()
+  const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items${q ? `?${q}` : ''}`, {
+    credentials: 'include',
+  })
+  if (res.status === 403) {
+    const body = await res.json().catch(() => ({}))
+    if (body.require_code) throw new Error('ACCESS_CODE_REQUIRED')
+  }
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+/** RESTful：POST copy - 复制到目标目录 */
+export async function postCopy(
+  root: string,
+  targetPath: string,
+  sourcePath: string
+): Promise<{ ok: boolean }> {
+  const params = new URLSearchParams({ path: targetPath })
+  const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'copy', source_path: sourcePath }),
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!res.ok) throw new Error(data.error || '复制失败')
+  return { ok: !!data.ok }
+}
+
+/** RESTful：POST mkdir - 创建目录 */
+export async function postMkdir(
+  root: string,
+  parentPath: string,
+  folderName: string
+): Promise<{ ok: boolean }> {
+  const params = new URLSearchParams({ path: parentPath })
+  const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'mkdir', folder_name: folderName }),
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!res.ok) throw new Error(data.error || '创建目录失败')
+  return { ok: !!data.ok }
+}
+
+/** RESTful：POST touch - 创建空文件 */
+export async function postTouch(
+  root: string,
+  parentPath: string,
+  fileName: string
+): Promise<{ ok: boolean }> {
+  const params = new URLSearchParams({ path: parentPath })
+  const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'touch', file_name: fileName }),
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!res.ok) throw new Error(data.error || '创建文件失败')
+  return { ok: !!data.ok }
+}
+
+/** RESTful：content 下载 URL */
+export function itemsContentUrl(root: string, path: string): string {
+  return `/api/roots/${encodeURIComponent(root)}/items/content?path=${encodeURIComponent(path)}`
+}
+
+/** RESTful：preview 预览 URL */
+export function itemsPreviewUrl(root: string, path: string): string {
+  return `/api/roots/${encodeURIComponent(root)}/items/preview?path=${encodeURIComponent(path)}`
+}
+
+/** RESTful：PATCH 重命名或移动，overwrite 为 true 时覆盖已存在目标 */
+export async function patchItems(
+  root: string,
+  fromPath: string,
+  toPath: string,
+  overwrite = false,
+  code?: string | null
+): Promise<{ ok: boolean }> {
+  const params = new URLSearchParams({ from: fromPath, to: toPath })
+  if (overwrite) params.set('overwrite', 'true')
+  if (code) params.set('code', code)
+  const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
+    method: 'PATCH',
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!res.ok) throw new Error(data.error || '操作失败')
+  return { ok: !!data.ok }
+}
+
+/** RESTful：DELETE 删除 */
+export async function deleteItems(
+  root: string,
+  path: string,
+  code?: string | null
+): Promise<{ ok: boolean }> {
+  const params = new URLSearchParams({ path })
+  if (code) params.set('code', code)
+  const res = await fetch(`/api/roots/${encodeURIComponent(root)}/items?${params}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  })
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!res.ok) throw new Error(data.error || '删除失败')
+  return { ok: !!data.ok }
 }
 
 /** 目录上传（ZIP 文件） */

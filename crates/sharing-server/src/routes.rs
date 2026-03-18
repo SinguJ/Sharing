@@ -6,7 +6,7 @@ use axum::{
     extract::Path,
     http::header,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, head, patch, post},
     Router,
 };
 use include_dir::{Dir, File};
@@ -14,6 +14,10 @@ use tower_http::cors::CorsLayer;
 
 use crate::file_ops_handler::{delete_file, move_file, rename_file, serve_preview};
 use crate::handlers::{download_sharing, list_dir, list_roots, platform, serve_file, ServerState};
+use crate::items_handler::{
+    delete_items, get_items, get_items_content, get_items_preview, head_items, patch_items,
+    post_items_json,
+};
 use crate::search_handler::search;
 use crate::upload_handler::{upload_dir, upload_file};
 use crate::zip_handler::serve_zip;
@@ -31,6 +35,11 @@ pub fn create_router(config: Config) -> Router {
 
     Router::new()
         .route("/api/roots", get(list_roots))
+        .route("/api/roots/:root/items", get(get_items).head(head_items).post(post_items_json).patch(patch_items).delete(delete_items))
+        .route("/api/roots/:root/items/content", get(get_items_content))
+        .route("/api/roots/:root/items/preview", get(get_items_preview))
+        .route("/api/system/platform", get(platform))
+        .route("/api/system/client", get(download_sharing))
         .route("/api/list", get(list_dir))
         .route("/api/file", get(serve_file).post(upload_file))
         .route("/api/zip", get(serve_zip))
