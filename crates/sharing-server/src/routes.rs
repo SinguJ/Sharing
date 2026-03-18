@@ -6,7 +6,7 @@ use axum::{
     extract::Path,
     http::header,
     response::{IntoResponse, Response},
-    routing::{delete, get, head, patch, post},
+    routing::get,
     Router,
 };
 use include_dir::{Dir, File};

@@ -168,7 +168,8 @@ pub struct ResolveResult {
     pub is_dir: bool,
     /// 该路径对应的权限配置（来自匹配的挂载）
     pub permissions: DirPermissions,
-    /// 匹配到的挂载的虚拟路径（用于 access_code 校验）
+    /// 匹配到的挂载的虚拟路径（用于 access_code 校验，预留）
+    #[allow(dead_code)]
     pub mount_virtual_path: String,
 }
 
@@ -222,6 +223,7 @@ pub fn resolve_path(config: &Config, root: &str, path: &str) -> Option<ResolveRe
 
 /// 路径上需要校验访问码的挂载信息（按从根到叶的顺序）
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct ProtectedMount {
     /// 挂载的虚拟路径
     pub virtual_path: String,
@@ -231,6 +233,7 @@ pub struct ProtectedMount {
 
 /// 收集路径祖先链上需校验的挂载（按路径上挂载出现顺序，从根到叶）
 /// 返回需要 access_code 的挂载的 virtual_path 列表，顺序与路径一致
+#[allow(dead_code)]
 pub fn collect_protected_mounts(
     config: &Config,
     root: &str,
