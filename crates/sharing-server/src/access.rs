@@ -160,7 +160,11 @@ fn get_protected_mount_codes(config: &Config, root: &str, path: &str) -> Vec<(St
     };
     let mut result = Vec::new();
     for mp in protected_paths {
-        for m in vfs.mounts.iter().filter(|m| m.enabled && !mount_expired(m.expires_at.as_ref())) {
+        for m in vfs
+            .mounts
+            .iter()
+            .filter(|m| m.enabled && !mount_expired(m.expires_at.as_ref()))
+        {
             let mnorm = normalize_path(&m.virtual_path);
             if mnorm == mp {
                 if let Some(ref c) = m.access_code {
@@ -178,7 +182,13 @@ fn normalize_path(v: &str) -> String {
     if s.is_empty() {
         "/".to_string()
     } else {
-        format!("/{}", s.split('/').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/"))
+        format!(
+            "/{}",
+            s.split('/')
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join("/")
+        )
     }
 }
 

@@ -19,13 +19,14 @@ pub mod path_utils {
             .filter(|c| matches!(c, Component::Normal(_)))
             .collect::<PathBuf>();
 
-        let full_path = root.join(&path).canonicalize().map_err(|_| {
-            Error::Path(format!("路径不存在或无法访问: {}", path.display()))
-        })?;
+        let full_path = root
+            .join(&path)
+            .canonicalize()
+            .map_err(|_| Error::Path(format!("路径不存在或无法访问: {}", path.display())))?;
 
-        let root_canon = root.canonicalize().map_err(|_| {
-            Error::Path(format!("根目录无法解析: {}", root.display()))
-        })?;
+        let root_canon = root
+            .canonicalize()
+            .map_err(|_| Error::Path(format!("根目录无法解析: {}", root.display())))?;
 
         if !full_path.starts_with(&root_canon) {
             return Err(Error::Path("路径越界".to_string()));

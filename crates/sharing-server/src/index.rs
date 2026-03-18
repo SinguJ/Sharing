@@ -63,7 +63,13 @@ fn normalize_virtual_path(v: &str) -> String {
     if s.is_empty() {
         "/".to_string()
     } else {
-        format!("/{}", s.split('/').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/"))
+        format!(
+            "/{}",
+            s.split('/')
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join("/")
+        )
     }
 }
 
@@ -76,9 +82,7 @@ fn walk_dir_to_entries(
     for e in WalkDir::new(root)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| {
-            allow_hidden || !e.file_name().to_string_lossy().starts_with('.')
-        })
+        .filter_entry(|e| allow_hidden || !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(Result::ok)
     {
         let full = e.path();
@@ -100,7 +104,9 @@ fn walk_dir_to_entries(
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
         let is_dir = full.is_dir();
-        let ext = rel.extension().map(|e| e.to_string_lossy().to_lowercase().to_string());
+        let ext = rel
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase().to_string());
         entries.push(IndexEntry {
             path: virtual_path,
             name,

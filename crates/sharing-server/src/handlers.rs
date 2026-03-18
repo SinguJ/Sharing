@@ -42,9 +42,11 @@ pub async fn get_protected_mounts(
         .as_deref()
         .map(normalize_mount_path)
         .unwrap_or_else(|| "/".to_string());
-    let mut protected = vfs::collect_protected_mount_paths(&state.config, &root, &path)
-        .unwrap_or_default();
-    if get_required_access_code(&state, &root, &path).is_some() && !protected.iter().any(|p| p == "/") {
+    let mut protected =
+        vfs::collect_protected_mount_paths(&state.config, &root, &path).unwrap_or_default();
+    if get_required_access_code(&state, &root, &path).is_some()
+        && !protected.iter().any(|p| p == "/")
+    {
         protected.insert(0, "/".to_string());
     }
     axum::Json(serde_json::json!({ "protected_mount_paths": protected }))
@@ -76,7 +78,11 @@ fn get_required_access_code(state: &ServerState, root: &str, path: &str) -> Opti
     }
     let protected = vfs::collect_protected_mount_paths(&state.config, root, path)?;
     for mp in protected {
-        for m in vfs.mounts.iter().filter(|m| m.enabled && !mount_expired(m.expires_at.as_ref())) {
+        for m in vfs
+            .mounts
+            .iter()
+            .filter(|m| m.enabled && !mount_expired(m.expires_at.as_ref()))
+        {
             let mnorm = normalize_mount_path(&m.virtual_path);
             if mnorm == mp && m.access_code.is_some() {
                 return m.access_code.clone();
@@ -91,7 +97,13 @@ fn normalize_mount_path(v: &str) -> String {
     if s.is_empty() {
         "/".to_string()
     } else {
-        format!("/{}", s.split('/').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/"))
+        format!(
+            "/{}",
+            s.split('/')
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join("/")
+        )
     }
 }
 
@@ -157,7 +169,8 @@ pub fn check_access_code(
             return Ok(());
         }
     }
-    let protected = vfs::collect_protected_mount_paths(&state.config, root, path).unwrap_or_default();
+    let protected =
+        vfs::collect_protected_mount_paths(&state.config, root, path).unwrap_or_default();
     Err(Box::new(
         (
             StatusCode::FORBIDDEN,
@@ -246,7 +259,9 @@ pub async fn download_sharing(headers: axum::http::HeaderMap) -> Response {
             );
             res.headers_mut().insert(
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{}\"", filename).parse().unwrap(),
+                format!("attachment; filename=\"{}\"", filename)
+                    .parse()
+                    .unwrap(),
             );
             res
         }

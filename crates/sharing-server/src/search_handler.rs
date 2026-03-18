@@ -10,8 +10,8 @@ use axum::{
 use serde::Deserialize;
 
 use crate::handlers::{check_access_code, ServerState};
-use crate::vfs::get_vfs;
 use crate::index::{load_index, search_index};
+use crate::vfs::get_vfs;
 
 /// 检索查询参数
 #[derive(Debug, Deserialize)]
@@ -54,8 +54,16 @@ pub async fn search(
         }
     };
 
-    let q = query.q.as_ref().filter(|s| !s.trim().is_empty()).map(|s| s.as_str());
-    let ext = query.ext.as_ref().filter(|s| !s.trim().is_empty()).map(|s| s.as_str());
+    let q = query
+        .q
+        .as_ref()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.as_str());
+    let ext = query
+        .ext
+        .as_ref()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.as_str());
     let entries: Vec<serde_json::Value> = search_index(&index, &query.root, q, ext)
         .into_iter()
         .map(|e| {

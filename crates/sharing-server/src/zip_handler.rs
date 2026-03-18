@@ -186,12 +186,7 @@ pub async fn serve_zip(
                 cache_path.clone()
             } else {
                 let temp_path = cache_dir.join(format!("{}.tmp", key));
-                match build_zip(
-                    &full_path,
-                    &temp_path,
-                    &archive_name,
-                    allow_hidden,
-                ) {
+                match build_zip(&full_path, &temp_path, &archive_name, allow_hidden) {
                     Ok(size) => {
                         if size < CACHE_THRESHOLD {
                             let _ = std::fs::rename(&temp_path, &cache_path);
@@ -231,10 +226,8 @@ pub async fn serve_zip(
     match tokio::fs::read(&zip_path).await {
         Ok(data) => {
             let mut res = Response::new(Body::from(data));
-            res.headers_mut().insert(
-                header::CONTENT_TYPE,
-                "application/zip".parse().unwrap(),
-            );
+            res.headers_mut()
+                .insert(header::CONTENT_TYPE, "application/zip".parse().unwrap());
             res.headers_mut().insert(
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{}\"", filename)

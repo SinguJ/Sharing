@@ -35,7 +35,10 @@ pub fn create_router(config: Config) -> Router {
         .route("/api/system/client", get(download_sharing))
         .route("/api/search", get(search))
         .route("/api/roots", get(list_roots))
-        .route("/api/roots/:root/protected-mounts", get(get_protected_mounts))
+        .route(
+            "/api/roots/:root/protected-mounts",
+            get(get_protected_mounts),
+        )
         .route(
             "/api/roots/:root/items",
             get(get_items)

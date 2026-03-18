@@ -23,7 +23,13 @@ fn normalize_virtual_path(path: &str) -> String {
     if s.is_empty() {
         "/".to_string()
     } else {
-        format!("/{}", s.split('/').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/"))
+        format!(
+            "/{}",
+            s.split('/')
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join("/")
+        )
     }
 }
 
@@ -54,10 +60,7 @@ fn active_mounts_sorted(vfs: &VirtualFileSystem) -> Vec<&Mount> {
 
 /// 根据 root 获取 VFS
 pub fn get_vfs<'a>(config: &'a Config, root: &str) -> Option<&'a VirtualFileSystem> {
-    config
-        .virtual_file_systems
-        .iter()
-        .find(|v| v.id == root)
+    config.virtual_file_systems.iter().find(|v| v.id == root)
 }
 
 /// 目录列表：合并精确挂载的实体内容与子挂载的虚拟子目录
@@ -99,7 +102,9 @@ pub fn list_dir(
                 names.insert(name.clone());
                 let meta = e.metadata().ok();
                 let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
-                let size = meta.as_ref().and_then(|m| if m.is_file() { Some(m.len()) } else { None });
+                let size = meta
+                    .as_ref()
+                    .and_then(|m| if m.is_file() { Some(m.len()) } else { None });
                 let modified = meta
                     .and_then(|m| m.modified().ok())
                     .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
@@ -148,12 +153,10 @@ pub fn list_dir(
         });
     }
 
-    entries.sort_by(|a, b| {
-        match (a.is_dir, b.is_dir) {
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
-            _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-        }
+    entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
     });
 
     Some(entries)
@@ -256,7 +259,11 @@ pub fn is_virtual_dir(config: &Config, root: &str, path: &str) -> bool {
 
 /// 收集路径上所有带 access_code 的挂载的 virtual_path，按从根到叶顺序
 /// 挂载的 virtual_path 是请求路径的前缀时，该挂载需校验；按路径长度升序即从根到叶
-pub fn collect_protected_mount_paths(config: &Config, root: &str, path: &str) -> Option<Vec<String>> {
+pub fn collect_protected_mount_paths(
+    config: &Config,
+    root: &str,
+    path: &str,
+) -> Option<Vec<String>> {
     let vfs = get_vfs(config, root)?;
     let path_norm = normalize_virtual_path(path);
 
@@ -268,7 +275,7 @@ pub fn collect_protected_mount_paths(config: &Config, root: &str, path: &str) ->
             (mp == "/"
                 || path_norm == mp
                 || path_norm.starts_with(&format!("{}/", mp.trim_end_matches('/'))))
-                .then_some((mp.len(), mp))
+            .then_some((mp.len(), mp))
         })
         .collect();
 

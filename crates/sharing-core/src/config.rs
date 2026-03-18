@@ -232,9 +232,8 @@ impl Config {
             .or_else(dirs::data_local_dir)
             .ok_or_else(|| Error::Config("无法确定配置目录".to_string()))?;
         let sharing_dir = config_dir.join("Sharing");
-        std::fs::create_dir_all(&sharing_dir).map_err(|e| {
-            Error::Config(format!("创建配置目录失败: {}", e))
-        })?;
+        std::fs::create_dir_all(&sharing_dir)
+            .map_err(|e| Error::Config(format!("创建配置目录失败: {}", e)))?;
         Ok(sharing_dir.join("config.json"))
     }
 
@@ -245,9 +244,8 @@ impl Config {
             return Ok(Self::default());
         }
         let content = std::fs::read_to_string(&path)?;
-        serde_json::from_str(&content).map_err(|e| {
-            Error::Config(format!("解析配置文件失败: {}", e))
-        })
+        serde_json::from_str(&content)
+            .map_err(|e| Error::Config(format!("解析配置文件失败: {}", e)))
     }
 
     /// 保存配置到文件

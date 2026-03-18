@@ -48,16 +48,18 @@ fn normalize_path(path: &str) -> String {
     if s.is_empty() {
         "/".to_string()
     } else {
-        format!("/{}", s.split('/').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/"))
+        format!(
+            "/{}",
+            s.split('/')
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join("/")
+        )
     }
 }
 
 fn json_err(status: StatusCode, msg: &str) -> Response {
-    (
-        status,
-        axum::Json(serde_json::json!({"error": msg})),
-    )
-        .into_response()
+    (status, axum::Json(serde_json::json!({"error": msg}))).into_response()
 }
 
 /// GET /api/roots/{root}/items - 目录列表或文件元数据
@@ -108,7 +110,8 @@ pub async fn get_items(
 
     if let Some(r) = resolve_path(&state.config, &root, &path) {
         if !r.is_dir {
-            let name = r.real_path
+            let name = r
+                .real_path
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("file")
@@ -149,8 +152,10 @@ pub async fn head_items(
 
     if let Some(r) = resolve_path(&state.config, &root, &path) {
         let mut res = Response::new(Body::empty());
-        res.headers_mut()
-            .insert("X-Item-Type", if r.is_dir { "directory" } else { "file" }.parse().unwrap());
+        res.headers_mut().insert(
+            "X-Item-Type",
+            if r.is_dir { "directory" } else { "file" }.parse().unwrap(),
+        );
         if !r.is_dir {
             if let Ok(m) = std::fs::metadata(&r.real_path) {
                 res.headers_mut()
@@ -266,10 +271,14 @@ pub async fn post_items(
             Ok(m) => m,
             Err(_) => return json_err(StatusCode::BAD_REQUEST, "无效的 multipart"),
         };
-        return post_items_multipart_impl(State(state), root, headers, path, query, multipart).await;
+        return post_items_multipart_impl(State(state), root, headers, path, query, multipart)
+            .await;
     }
 
-    json_err(StatusCode::BAD_REQUEST, "需要 application/json 或 multipart/form-data")
+    json_err(
+        StatusCode::BAD_REQUEST,
+        "需要 application/json 或 multipart/form-data",
+    )
 }
 
 async fn post_items_multipart_impl(
@@ -333,7 +342,9 @@ async fn post_items_multipart_impl(
         for i in 0..archive.len() {
             let mut file = match archive.by_index(i) {
                 Ok(f) => f,
-                Err(e) => return json_err(StatusCode::BAD_REQUEST, &format!("ZIP 读取失败: {}", e)),
+                Err(e) => {
+                    return json_err(StatusCode::BAD_REQUEST, &format!("ZIP 读取失败: {}", e))
+                }
             };
             let name = match file.enclosed_name() {
                 Some(n) => n.to_path_buf(),
@@ -366,7 +377,10 @@ async fn post_items_multipart_impl(
                     }
                 };
                 if let Err(e) = std::io::copy(&mut file, &mut out) {
-                    return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("写入失败: {}", e));
+                    return json_err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        &format!("写入失败: {}", e),
+                    );
                 }
             }
         }
@@ -396,7 +410,10 @@ async fn post_items_multipart_impl(
             .to_string();
         let target_path = target_dir.join(&safe_name);
         if target_path.exists() && !overwrite {
-            return json_err(StatusCode::CONFLICT, "目标文件已存在，请传 overwrite=true 覆盖");
+            return json_err(
+                StatusCode::CONFLICT,
+                "目标文件已存在，请传 overwrite=true 覆盖",
+            );
         }
         if let Err(e) = std::fs::write(&target_path, &file_data) {
             return json_err(
@@ -406,11 +423,7 @@ async fn post_items_multipart_impl(
         }
     }
 
-    (
-        StatusCode::OK,
-        axum::Json(serde_json::json!({"ok": true})),
-    )
-        .into_response()
+    (StatusCode::OK, axum::Json(serde_json::json!({"ok": true}))).into_response()
 }
 
 async fn post_items_json_impl(
@@ -456,10 +469,16 @@ async fn post_items_json_impl(
             if !src_real.exists() {
                 return json_err(StatusCode::NOT_FOUND, "源路径不存在");
             }
-            let name = src_real.file_name().and_then(|n| n.to_str()).unwrap_or("copy");
+            let name = src_real
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("copy");
             let dest = target_dir.join(name);
             if dest.exists() && !overwrite {
-                return json_err(StatusCode::CONFLICT, "目标已存在，请使用 overwrite=true 覆盖");
+                return json_err(
+                    StatusCode::CONFLICT,
+                    "目标已存在，请使用 overwrite=true 覆盖",
+                );
             }
             if dest.exists() {
                 let _ = if dest.is_dir() {
@@ -470,10 +489,16 @@ async fn post_items_json_impl(
             }
             if src_real.is_dir() {
                 if let Err(e) = copy_dir_recursive(&src_real, &dest) {
-                    return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("复制失败: {}", e));
+                    return json_err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        &format!("复制失败: {}", e),
+                    );
                 }
             } else if let Err(e) = std::fs::copy(&src_real, &dest) {
-                return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("复制失败: {}", e));
+                return json_err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("复制失败: {}", e),
+                );
             }
         }
         PostJsonBody::Mkdir { folder_name } => {
@@ -493,7 +518,10 @@ async fn post_items_json_impl(
                 return json_err(StatusCode::CONFLICT, "目录已存在");
             }
             if let Err(e) = std::fs::create_dir(&dest) {
-                return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("创建失败: {}", e));
+                return json_err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("创建失败: {}", e),
+                );
             }
         }
         PostJsonBody::Touch { file_name } => {
@@ -513,16 +541,15 @@ async fn post_items_json_impl(
                 return json_err(StatusCode::CONFLICT, "文件已存在");
             }
             if let Err(e) = std::fs::File::create(&dest) {
-                return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("创建失败: {}", e));
+                return json_err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("创建失败: {}", e),
+                );
             }
         }
     }
 
-    (
-        StatusCode::OK,
-        axum::Json(serde_json::json!({"ok": true})),
-    )
-        .into_response()
+    (StatusCode::OK, axum::Json(serde_json::json!({"ok": true}))).into_response()
 }
 
 fn copy_dir_recursive(src: &StdPath, dest: &StdPath) -> std::io::Result<()> {
@@ -554,13 +581,9 @@ pub async fn patch_items(
     }
 
     if headers.get("X-Access-Code").is_some() || headers.get("X-Access-Code-Target").is_some() {
-        if let Err(resp) = crate::access::verify_access_patch(
-            &state.config,
-            &root,
-            &from_norm,
-            &to_norm,
-            &headers,
-        ) {
+        if let Err(resp) =
+            crate::access::verify_access_patch(&state.config, &root, &from_norm, &to_norm, &headers)
+        {
             return *resp;
         }
     } else if let Err(resp) = check_access_code(&state, &root, &from_norm, &headers, None) {
@@ -603,23 +626,26 @@ pub async fn patch_items(
     let target_parent = target_path.parent().unwrap_or(&full_path);
     if !target_parent.exists() {
         if let Err(e) = std::fs::create_dir_all(target_parent) {
-            return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("创建目标目录失败: {}", e));
+            return json_err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("创建目标目录失败: {}", e),
+            );
         }
     }
 
     if target_path.exists() {
-        let _ = std::fs::remove_dir_all(&target_path).or_else(|_| std::fs::remove_file(&target_path));
+        let _ =
+            std::fs::remove_dir_all(&target_path).or_else(|_| std::fs::remove_file(&target_path));
     }
 
     if let Err(e) = std::fs::rename(&full_path, &target_path) {
-        return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("操作失败: {}", e));
+        return json_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("操作失败: {}", e),
+        );
     }
 
-    (
-        StatusCode::OK,
-        axum::Json(serde_json::json!({"ok": true})),
-    )
-        .into_response()
+    (StatusCode::OK, axum::Json(serde_json::json!({"ok": true}))).into_response()
 }
 
 /// DELETE /api/roots/{root}/items
@@ -657,12 +683,11 @@ pub async fn delete_items(
     };
 
     match result {
-        Ok(_) => (
-            StatusCode::OK,
-            axum::Json(serde_json::json!({"ok": true})),
-        )
-            .into_response(),
-        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("删除失败: {}", e)),
+        Ok(_) => (StatusCode::OK, axum::Json(serde_json::json!({"ok": true}))).into_response(),
+        Err(e) => json_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("删除失败: {}", e),
+        ),
     }
 }
 
@@ -716,11 +741,14 @@ pub async fn get_items_content(
             let mut res = Response::new(Body::from(data));
             res.headers_mut().insert(
                 header::CONTENT_TYPE,
-                mime.parse().unwrap_or_else(|_| "application/octet-stream".parse().unwrap()),
+                mime.parse()
+                    .unwrap_or_else(|_| "application/octet-stream".parse().unwrap()),
             );
             res.headers_mut().insert(
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{}\"", filename).parse().unwrap(),
+                format!("attachment; filename=\"{}\"", filename)
+                    .parse()
+                    .unwrap(),
             );
             res
         }
@@ -751,10 +779,7 @@ pub async fn get_items_preview(
     if !perms.preview {
         return json_err(StatusCode::FORBIDDEN, "无预览权限");
     }
-    let filename = full_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("");
+    let filename = full_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if !check_preview_ext(&perms, filename) {
         return json_err(StatusCode::FORBIDDEN, "该文件类型不允许预览");
     }
@@ -768,11 +793,14 @@ pub async fn get_items_preview(
             let mut res = Response::new(Body::from(data));
             res.headers_mut().insert(
                 header::CONTENT_TYPE,
-                mime.parse().unwrap_or_else(|_| "text/plain".parse().unwrap()),
+                mime.parse()
+                    .unwrap_or_else(|_| "text/plain".parse().unwrap()),
             );
             res.headers_mut().insert(
                 header::CONTENT_DISPOSITION,
-                format!("inline; filename=\"{}\"", filename).parse().unwrap(),
+                format!("inline; filename=\"{}\"", filename)
+                    .parse()
+                    .unwrap(),
             );
             res
         }
