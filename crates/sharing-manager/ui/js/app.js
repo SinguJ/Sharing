@@ -11,6 +11,9 @@ function getInvoke() {
 /** 虚拟文件系统数据（内存中的列表） */
 let virtualFileSystems = [];
 
+/** 当前编辑的 VFS 索引（-1 表示无） */
+let currentEditingVfsIndex = -1;
+
 /** 获取完整分享链接 */
 function getShareUrl(status, localIp) {
   if (!status.running || !localIp) return null;
@@ -198,131 +201,149 @@ function renderMainVfsPlaceholder() {
     ' 个虚拟文件系统，详见设置中的树形配置。</p>';
 }
 
-/** 渲染 VFS 列表 */
+/** 渲染 VFS 列表（设置页表格） */
 function renderVfsList() {
-  const container = document.getElementById('vfs-list');
-  container.innerHTML = '';
+  const tbody = document.getElementById('vfs-list');
+  if (!tbody) return;
+  tbody.innerHTML = '';
 
   if (virtualFileSystems.length === 0) {
-    container.innerHTML =
-      '<p class="dir-empty">暂无虚拟文件系统，点击下方按钮添加。每个 VFS 可包含多个挂载。</p>';
+    tbody.innerHTML = '<tr><td colspan="3" class="dir-empty">暂无虚拟文件系统，点击下方按钮添加。</td></tr>';
+    renderMainVfsPlaceholder();
     return;
   }
 
   virtualFileSystems.forEach((vfs, vfsIndex) => {
     const vfsId = vfs.id || `v:${vfsIndex}`;
-    const vfsCard = document.createElement('div');
-    vfsCard.className = 'vfs-card';
-    vfsCard.dataset.vfsIndex = vfsIndex;
-    vfsCard.innerHTML = `
-      <div class="vfs-header">
-        <input type="text" class="vfs-name-input" placeholder="名称" value="${escapeHtml(vfs.name || '')}" data-vfs-index="${vfsIndex}">
-        <span class="vfs-id">${escapeHtml(vfsId)}</span>
-        <input type="text" class="vfs-access-input" placeholder="VFS 访问码（可选）" value="${escapeHtml(vfs.access_code || '')}" data-vfs-index="${vfsIndex}" title="整个 VFS 的访问码" style="width:120px">
-        <button type="button" class="btn-remove vfs-remove" data-vfs-index="${vfsIndex}" title="移除该 VFS">移除</button>
-      </div>
-      <div class="vfs-mounts" data-vfs-index="${vfsIndex}"></div>
-      <div class="dir-actions">
-        <button type="button" class="btn-add add-mount-dir" data-vfs-index="${vfsIndex}">+ 挂载目录</button>
-        <button type="button" class="btn-add add-mount-file" data-vfs-index="${vfsIndex}">+ 挂载文件</button>
-      </div>
+    const mountCount = (vfs.mounts || []).length;
+    const tr = document.createElement('tr');
+    tr.dataset.vfsIndex = vfsIndex;
+    tr.innerHTML = `
+      <td>${escapeHtml(vfsId)}</td>
+      <td>${escapeHtml(vfs.name || '未命名')}</td>
+      <td>${mountCount}</td>
     `;
-    container.appendChild(vfsCard);
-
-    const mountsContainer = vfsCard.querySelector('.vfs-mounts');
-    (vfs.mounts || []).forEach((mount, mountIndex) => {
-      const item = document.createElement('div');
-      item.className = 'dir-item mount-item';
-      item.dataset.vfsIndex = vfsIndex;
-      item.dataset.mountIndex = mountIndex;
-      item.innerHTML = `
-        <input type="checkbox" class="mount-enabled" ${mount.enabled !== false ? 'checked' : ''} data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="启用">
-        <input type="text" class="mount-path-input" placeholder="/虚拟路径" value="${escapeHtml(mount.virtual_path || '/')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" style="width:100px">
-        <span class="path" title="${escapeHtml(mount.real_path)}">→ ${escapeHtml(mount.real_path)}</span>
-        <input type="text" class="mount-name-input" placeholder="名称" value="${escapeHtml(mount.name || '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" style="width:80px">
-        <input type="text" class="mount-access-input" placeholder="访问码（可选）" value="${escapeHtml(mount.access_code || '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="该挂载的访问码" style="width:80px">
-        <input type="datetime-local" class="mount-expires-input" value="${escapeHtml(mount.expires_at ? mount.expires_at.slice(0, 16) : '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="过期时间" style="width:160px">
-        <button type="button" class="btn-perms" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="权限">权限</button>
-        <button type="button" class="btn-browse mount-browse" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="更换">浏览</button>
-        <button type="button" class="btn-remove" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="移除挂载">移除</button>
-      `;
-      mountsContainer.appendChild(item);
-    });
-
-    // 绑定 VFS 级事件
-    vfsCard.querySelector('.vfs-name-input').addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.vfsIndex, 10);
-      virtualFileSystems[i].name = e.target.value.trim() || '未命名';
-    });
-    vfsCard.querySelector('.vfs-access-input').addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.vfsIndex, 10);
-      virtualFileSystems[i].access_code = e.target.value.trim() || null;
-    });
-    vfsCard.querySelector('.vfs-remove').addEventListener('click', () => removeVfs(parseInt(vfsCard.querySelector('.vfs-remove').dataset.vfsIndex, 10)));
-
-    vfsCard.querySelector('.add-mount-dir').addEventListener('click', () => addMount(parseInt(vfsCard.querySelector('.add-mount-dir').dataset.vfsIndex, 10), 'dir'));
-    vfsCard.querySelector('.add-mount-file').addEventListener('click', () => addMount(parseInt(vfsCard.querySelector('.add-mount-file').dataset.vfsIndex, 10), 'file'));
-
-    // 绑定挂载级事件
-    mountsContainer.querySelectorAll('.mount-enabled').forEach((cb) => {
-      cb.addEventListener('change', (e) => {
-        const vi = parseInt(e.target.dataset.vfsIndex, 10);
-        const mi = parseInt(e.target.dataset.mountIndex, 10);
-        virtualFileSystems[vi].mounts[mi].enabled = e.target.checked;
-      });
-    });
-    mountsContainer.querySelectorAll('.mount-path-input').forEach((input) => {
-      input.addEventListener('change', (e) => {
-        const vi = parseInt(e.target.dataset.vfsIndex, 10);
-        const mi = parseInt(e.target.dataset.mountIndex, 10);
-        const v = e.target.value.trim() || '/';
-        const overlap = checkMountOverlap(v, vi, mi);
-        if (overlap && !confirm(`路径 "${v}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`)) {
-          input.value = virtualFileSystems[vi].mounts[mi].virtual_path || '/';
-          return;
-        }
-        virtualFileSystems[vi].mounts[mi].virtual_path = v;
-      });
-    });
-    mountsContainer.querySelectorAll('.mount-name-input').forEach((input) => {
-      input.addEventListener('change', (e) => {
-        const vi = parseInt(e.target.dataset.vfsIndex, 10);
-        const mi = parseInt(e.target.dataset.mountIndex, 10);
-        virtualFileSystems[vi].mounts[mi].name = input.value.trim() || null;
-      });
-    });
-    mountsContainer.querySelectorAll('.mount-access-input').forEach((input) => {
-      input.addEventListener('change', (e) => {
-        const vi = parseInt(e.target.dataset.vfsIndex, 10);
-        const mi = parseInt(e.target.dataset.mountIndex, 10);
-        virtualFileSystems[vi].mounts[mi].access_code = input.value.trim() || null;
-      });
-    });
-    mountsContainer.querySelectorAll('.mount-expires-input').forEach((input) => {
-      input.addEventListener('change', (e) => {
-        const vi = parseInt(e.target.dataset.vfsIndex, 10);
-        const mi = parseInt(e.target.dataset.mountIndex, 10);
-        const v = e.target.value.trim();
-        virtualFileSystems[vi].mounts[mi].expires_at = v ? v + ':00Z' : null;
-      });
-    });
-    mountsContainer.querySelectorAll('.mount-browse').forEach((btn) => {
-      btn.addEventListener('click', () =>
-        browseMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
-      );
-    });
-    mountsContainer.querySelectorAll('.btn-perms').forEach((btn) => {
-      btn.addEventListener('click', () =>
-        openPermsModal(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
-      );
-    });
-    mountsContainer.querySelectorAll('.mount-item .btn-remove').forEach((btn) => {
-      btn.addEventListener('click', () =>
-        removeMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
-      );
-    });
+    tr.addEventListener('click', () => openVfsDetail(vfsIndex));
+    tbody.appendChild(tr);
   });
   renderMainVfsPlaceholder();
+}
+
+/** 打开 VFS 管理界面 */
+function openVfsDetail(vfsIndex) {
+  currentEditingVfsIndex = vfsIndex;
+  const vfs = virtualFileSystems[vfsIndex];
+  document.getElementById('vfs-detail-name').value = vfs.name || '';
+  renderVfsDetailMounts();
+  showView('view-vfs-detail');
+}
+
+/** 关闭 VFS 管理界面，返回设置页 */
+function closeVfsDetail() {
+  currentEditingVfsIndex = -1;
+  showView('view-settings');
+  showSettingsPanel('vfs');
+  renderVfsList();
+}
+
+/** 渲染 VFS 管理界面的挂载列表 */
+function renderVfsDetailMounts() {
+  const container = document.getElementById('vfs-detail-mounts');
+  if (!container || currentEditingVfsIndex < 0) return;
+
+  const vfs = virtualFileSystems[currentEditingVfsIndex];
+  const vi = currentEditingVfsIndex;
+
+  container.innerHTML = '';
+  container.className = 'vfs-mounts';
+
+  if (!vfs.mounts || vfs.mounts.length === 0) {
+    container.innerHTML = '<p class="dir-empty">暂无挂载，点击下方按钮添加。</p>';
+  } else {
+    vfs.mounts.forEach((mount, mountIndex) => {
+      const item = document.createElement('div');
+      item.className = 'dir-item mount-item';
+      item.dataset.vfsIndex = vi;
+      item.dataset.mountIndex = mountIndex;
+      item.innerHTML = `
+        <input type="checkbox" class="mount-enabled" ${mount.enabled !== false ? 'checked' : ''} data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="启用">
+        <input type="text" class="mount-path-input" placeholder="/虚拟路径" value="${escapeHtml(mount.virtual_path || '/')}" data-vfs-index="${vi}" data-mount-index="${mountIndex}" style="width:100px">
+        <span class="path" title="${escapeHtml(mount.real_path)}">→ ${escapeHtml(mount.real_path)}</span>
+        <input type="text" class="mount-name-input" placeholder="名称" value="${escapeHtml(mount.name || '')}" data-vfs-index="${vi}" data-mount-index="${mountIndex}" style="width:80px">
+        <input type="text" class="mount-access-input" placeholder="访问码（可选）" value="${escapeHtml(mount.access_code || '')}" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="该挂载的访问码" style="width:80px">
+        <input type="datetime-local" class="mount-expires-input" value="${escapeHtml(mount.expires_at ? mount.expires_at.slice(0, 16) : '')}" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="过期时间" style="width:160px">
+        <button type="button" class="btn-perms" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="权限">权限</button>
+        <button type="button" class="btn-browse mount-browse" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="更换">浏览</button>
+        <button type="button" class="btn-remove" data-vfs-index="${vi}" data-mount-index="${mountIndex}" title="移除挂载">移除</button>
+      `;
+      container.appendChild(item);
+    });
+  }
+
+  bindMountItemEvents(container);
+}
+
+/** 绑定挂载条目的交互事件 */
+function bindMountItemEvents(container) {
+  if (!container) return;
+  container.querySelectorAll('.mount-enabled').forEach((cb) => {
+    cb.addEventListener('change', (e) => {
+      const vi = parseInt(e.target.dataset.vfsIndex, 10);
+      const mi = parseInt(e.target.dataset.mountIndex, 10);
+      if (virtualFileSystems[vi]?.mounts?.[mi]) virtualFileSystems[vi].mounts[mi].enabled = e.target.checked;
+    });
+  });
+  container.querySelectorAll('.mount-path-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const vi = parseInt(e.target.dataset.vfsIndex, 10);
+      const mi = parseInt(e.target.dataset.mountIndex, 10);
+      const v = e.target.value.trim() || '/';
+      const overlap = checkMountOverlap(v, vi, mi);
+      if (overlap && !confirm(`路径 "${v}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`)) {
+        input.value = virtualFileSystems[vi].mounts[mi].virtual_path || '/';
+        return;
+      }
+      virtualFileSystems[vi].mounts[mi].virtual_path = v;
+    });
+  });
+  container.querySelectorAll('.mount-name-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const vi = parseInt(e.target.dataset.vfsIndex, 10);
+      const mi = parseInt(e.target.dataset.mountIndex, 10);
+      if (virtualFileSystems[vi]?.mounts?.[mi]) virtualFileSystems[vi].mounts[mi].name = input.value.trim() || null;
+    });
+  });
+  container.querySelectorAll('.mount-access-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const vi = parseInt(e.target.dataset.vfsIndex, 10);
+      const mi = parseInt(e.target.dataset.mountIndex, 10);
+      if (virtualFileSystems[vi]?.mounts?.[mi]) virtualFileSystems[vi].mounts[mi].access_code = input.value.trim() || null;
+    });
+  });
+  container.querySelectorAll('.mount-expires-input').forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const vi = parseInt(e.target.dataset.vfsIndex, 10);
+      const mi = parseInt(e.target.dataset.mountIndex, 10);
+      const v = e.target.value.trim();
+      if (virtualFileSystems[vi]?.mounts?.[mi]) virtualFileSystems[vi].mounts[mi].expires_at = v ? v + ':00Z' : null;
+    });
+  });
+  container.querySelectorAll('.mount-browse').forEach((btn) => {
+    btn.addEventListener('click', () =>
+      browseMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
+    );
+  });
+  container.querySelectorAll('.btn-perms').forEach((btn) => {
+    btn.addEventListener('click', () =>
+      openPermsModal(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
+    );
+  });
+  container.querySelectorAll('.mount-item .btn-remove').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10));
+    });
+  });
 }
 
 /** 加载配置 */
@@ -440,6 +461,9 @@ async function addMount(vfsIndex, type) {
       expires_at: null,
       permissions: defaultPerms(),
     });
+    if (currentEditingVfsIndex === vfsIndex) {
+      renderVfsDetailMounts();
+    }
     renderVfsList();
   } catch (e) {
     alert(type === 'dir' ? '选择目录失败: ' + String(e) : '选择文件失败: ' + String(e));
@@ -454,15 +478,43 @@ async function browseMount(vfsIndex, mountIndex) {
     const path = await invoke('open_folder_dialog');
     if (!path) return;
     virtualFileSystems[vfsIndex].mounts[mountIndex].real_path = path;
+    if (currentEditingVfsIndex === vfsIndex) {
+      renderVfsDetailMounts();
+    }
     renderVfsList();
   } catch (e) {
     alert('选择失败: ' + String(e));
   }
 }
 
+/** 清除当前 VFS 中已过期的挂载点 */
+function clearExpiredMounts() {
+  if (currentEditingVfsIndex < 0) return;
+  const vfs = virtualFileSystems[currentEditingVfsIndex];
+  if (!vfs?.mounts) return;
+  const now = new Date();
+  const before = vfs.mounts.length;
+  vfs.mounts = vfs.mounts.filter((m) => {
+    if (!m.expires_at) return true;
+    const exp = new Date(m.expires_at);
+    return exp >= now;
+  });
+  const removed = before - vfs.mounts.length;
+  if (removed > 0) {
+    renderVfsDetailMounts();
+    renderVfsList();
+    alert(`已移除 ${removed} 个到期挂载点`);
+  } else {
+    alert('无到期挂载点');
+  }
+}
+
 /** 移除挂载 */
 function removeMount(vfsIndex, mountIndex) {
   virtualFileSystems[vfsIndex].mounts.splice(mountIndex, 1);
+  if (currentEditingVfsIndex === vfsIndex) {
+    renderVfsDetailMounts();
+  }
   renderVfsList();
 }
 
@@ -553,6 +605,7 @@ function cancelIndexBuild() {
 function showView(viewId) {
   document.getElementById('view-main').style.display = viewId === 'view-main' ? '' : 'none';
   document.getElementById('view-settings').style.display = viewId === 'view-settings' ? '' : 'none';
+  document.getElementById('view-vfs-detail').style.display = viewId === 'view-vfs-detail' ? '' : 'none';
 }
 
 /** 切换到指定设置面板 */
@@ -587,6 +640,28 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {
       alert('清除失败: ' + String(e));
     }
+  });
+
+  document.getElementById('btn-vfs-back').addEventListener('click', closeVfsDetail);
+  document.getElementById('btn-vfs-save').addEventListener('click', async () => {
+    if (currentEditingVfsIndex >= 0) {
+      virtualFileSystems[currentEditingVfsIndex].name =
+        document.getElementById('vfs-detail-name').value.trim() || '未命名';
+    }
+    await saveConfig();
+  });
+  document.getElementById('btn-vfs-clear-expired').addEventListener('click', clearExpiredMounts);
+  document.getElementById('btn-vfs-remove').addEventListener('click', () => {
+    if (currentEditingVfsIndex < 0) return;
+    if (!confirm('确定要删除此虚拟文件系统吗？')) return;
+    removeVfs(currentEditingVfsIndex);
+    closeVfsDetail();
+  });
+  document.getElementById('btn-add-mount-dir-detail').addEventListener('click', () => {
+    if (currentEditingVfsIndex >= 0) addMount(currentEditingVfsIndex, 'dir');
+  });
+  document.getElementById('btn-add-mount-file-detail').addEventListener('click', () => {
+    if (currentEditingVfsIndex >= 0) addMount(currentEditingVfsIndex, 'file');
   });
 
   document.addEventListener('visibilitychange', () => {

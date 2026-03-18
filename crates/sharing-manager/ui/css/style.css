@@ -415,3 +415,43 @@ button.primary:hover:not(:disabled) {
   padding: 0.25rem 0.5rem;
   font-size: 0.8rem;
 }
+
+/* VFS 列表表格 */
+.vfs-table-wrap {
+  margin-bottom: 1rem;
+  overflow-x: auto;
+}
+.vfs-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.vfs-table th,
+.vfs-table td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid #eee;
+  text-align: left;
+}
+.vfs-table th {
+  font-weight: 500;
+  color: #666;
+}
+.vfs-table tbody tr {
+  cursor: pointer;
+}
+.vfs-table tbody tr:hover {
+  background: #f5f9ff;
+}
+
+.vfs-table .dir-empty {
+  padding: 1.5rem;
+  color: #888;
+  text-align: center;
+}
+
+.vfs-detail-mounts {
+  border: 1px solid #eee;
+  border-radius: 4px;
+  background: #fff;
+  margin-bottom: 0.5rem;
+  min-height: 40px;
+}

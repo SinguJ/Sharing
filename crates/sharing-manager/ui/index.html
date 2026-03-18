@@ -89,8 +89,19 @@
         <div id="panel-vfs" class="settings-panel">
           <section class="card">
             <h2>虚拟文件系统</h2>
-            <p class="hint">每个 VFS 包含多个挂载，对应一个共享根（如 v:0、v:1）</p>
-            <div class="vfs-list" id="vfs-list"></div>
+            <p class="hint">点击列表项进入管理，每个 VFS 对应一个共享根（如 v:0、v:1）</p>
+            <div class="vfs-table-wrap">
+              <table class="vfs-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>名称</th>
+                    <th>映射数</th>
+                  </tr>
+                </thead>
+                <tbody id="vfs-list"></tbody>
+              </table>
+            </div>
             <div class="dir-actions">
               <button id="btn-add-vfs" type="button" class="btn-add">+ 添加虚拟文件系统</button>
             </div>
@@ -106,6 +117,27 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- VFS 管理界面 -->
+  <div id="view-vfs-detail" class="view container" style="display:none;">
+    <header class="main-header">
+      <div class="header-left">
+        <button id="btn-vfs-back" type="button" class="btn-text">← 返回</button>
+        <input type="text" id="vfs-detail-name" class="vfs-name-input" placeholder="虚拟文件系统名称" style="flex:1;max-width:300px">
+        <button id="btn-vfs-save" type="button" class="primary">保存配置</button>
+        <button id="btn-vfs-clear-expired" type="button" class="btn-small" title="移除所有已过期挂载点">清除到期项</button>
+        <button id="btn-vfs-remove" type="button" class="btn-remove" title="删除该虚拟文件系统">删除</button>
+      </div>
+    </header>
+    <section class="card">
+      <h2>挂载列表</h2>
+      <div class="vfs-detail-mounts" id="vfs-detail-mounts"></div>
+      <div class="dir-actions">
+        <button type="button" class="btn-add add-mount-dir-detail" id="btn-add-mount-dir-detail">+ 挂载目录</button>
+        <button type="button" class="btn-add add-mount-file-detail" id="btn-add-mount-file-detail">+ 挂载文件</button>
+      </div>
+    </section>
   </div>
 
   <!-- 权限配置弹窗 -->
