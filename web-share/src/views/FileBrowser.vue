@@ -116,7 +116,7 @@
           </div>
           <a
             v-if="entry.is_dir"
-            :href="zipUrl(currentRoot!, entry.path)"
+            :href="itemsContentUrl(currentRoot!, entry.path)"
             :download="entry.name + '.zip'"
             class="btn-download"
             title="打包下载"
@@ -126,7 +126,7 @@
           </a>
           <template v-else>
             <a
-              :href="previewUrl(currentRoot!, entry.path)"
+              :href="itemsPreviewUrl(currentRoot!, entry.path)"
               target="_blank"
               rel="noopener"
               class="btn-download"
@@ -136,7 +136,7 @@
               <i class="pi pi-eye" />
             </a>
             <a
-              :href="fileUrl(currentRoot!, entry.path)"
+              :href="itemsContentUrl(currentRoot!, entry.path)"
               :download="entry.name"
               class="btn-download"
               title="下载"
@@ -181,16 +181,16 @@ import ProgressSpinner from 'primevue/progressspinner'
 import type { RootInfo, DirEntry } from '../api'
 import {
   fetchRoots,
-  fetchList,
-  fetchSearch,
-  fileUrl,
-  zipUrl,
-  previewUrl,
+  fetchItems,
+  itemsToEntries,
+  itemsContentUrl,
+  itemsPreviewUrl,
   setAccessCodeCookie,
   getAccessCodeFromCookie,
   fetchPlatform,
-  uploadFile,
-  uploadDir as apiUploadDir,
+  postUpload,
+  postExtractZip,
+  fetchSearch,
 } from '../api'
 
 const route = useRoute()
@@ -299,13 +299,15 @@ async function loadList(retryWithCode?: string | null, protectedPaths?: string[]
   loading.value = true
   error.value = ''
   try {
-    const data = await fetchList(
+    const data = await fetchItems(
       currentRoot.value,
       currentPath.value,
       retryWithCode ?? undefined,
       protectedPaths ?? lastProtectedPaths ?? undefined
     )
-    entries.value = data.entries
+    entries.value = data.type === 'directory' && data.children
+      ? itemsToEntries(data.children)
+      : []
     lastProtectedPaths = null
   } catch (e: unknown) {
     const err = e as Error & { protectedMountPaths?: string[] }
@@ -403,12 +405,12 @@ async function onFileSelected(e: Event) {
   try {
     for (let i = 0; i < files.length; i++) {
       try {
-        await uploadFile(currentRoot.value, currentPath.value, files[i], false, code)
+        await postUpload(currentRoot.value, currentPath.value, files[i], false, code)
       } catch (upErr) {
         const msg = upErr instanceof Error ? upErr.message : String(upErr)
         if (msg.includes('已存在') || msg.includes('overwrite')) {
           if (confirm(`${files[i].name} 已存在，是否覆盖？`)) {
-            await uploadFile(currentRoot.value, currentPath.value, files[i], true, code)
+            await postUpload(currentRoot.value, currentPath.value, files[i], true, code)
           }
         } else {
           throw upErr
@@ -432,7 +434,7 @@ async function onDirSelected(e: Event) {
   uploading.value = true
   const code = getAccessCodeFromCookie(currentRoot.value)
   try {
-    await apiUploadDir(currentRoot.value, currentPath.value, file, code)
+    await postExtractZip(currentRoot.value, currentPath.value, file, code)
     input.value = ''
     await loadList()
   } catch (err) {
@@ -444,7 +446,7 @@ async function onDirSelected(e: Event) {
 
 async function downloadSharing() {
   try {
-    const r = await fetch('/api/download-sharing')
+    const r = await fetch('/api/system/client')
     const blob = await r.blob()
     if (!r.ok) {
       const err = await blob.text()

@@ -1,21 +1,21 @@
 //! RESTful items API：/api/roots/{root}/items
 //!
-//! 支持 GET（列表/元数据）、POST（上传/copy/mkdir/touch）、PATCH（重命名/移动）、DELETE。
+//! GET（列表/元数据）、HEAD（仅元数据）、POST（上传/ZIP解压/copy/mkdir/touch）、PATCH（重命名/移动）、DELETE。
+//! POST 支持 application/json（copy/mkdir/touch）或 multipart/form-data（file + extract?）。
 
 use axum::{
-    body::Body,
-    extract::{Json, Path, Query, State},
+    body::{self, Body},
+    extract::{FromRequest, Multipart, Path, Query, Request, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use mime_guess;
 use serde::Deserialize;
+use std::path::Path as StdPath;
 
-use crate::file_ops_handler::check_preview_ext;
 use crate::handlers::{check_access_code, resolve_root_path, ServerState};
 use crate::vfs::{list_dir as vfs_list_dir, resolve_path};
 use crate::zip_handler;
-use std::path::Path as StdPath;
 
 /// Items 查询参数
 #[derive(Debug, Deserialize)]
@@ -156,16 +156,254 @@ pub async fn head_items(
     json_err(StatusCode::NOT_FOUND, "路径不存在")
 }
 
-/// POST /api/roots/{root}/items - JSON 操作 copy/mkdir/touch
-pub async fn post_items_json(
+/// 检查上传扩展名是否允许
+fn check_upload_ext(
+    allowed: Option<&Vec<String>>,
+    denied: Option<&Vec<String>>,
+    filename: &str,
+) -> bool {
+    let ext = filename
+        .rsplit('.')
+        .next()
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+    if let Some(allowed) = allowed {
+        if !allowed.is_empty() && !allowed.iter().any(|e| e.to_lowercase() == ext) {
+            return false;
+        }
+    }
+    if let Some(denied) = denied {
+        if denied.iter().any(|e| e.to_lowercase() == ext) {
+            return false;
+        }
+    }
+    true
+}
+
+async fn extract_multipart_string(mp: &mut Multipart, name: &str) -> Option<String> {
+    while let Ok(Some(field)) = mp.next_field().await {
+        if field.name().as_deref() == Some(name) {
+            if let Ok(t) = field.text().await {
+                return Some(t);
+            }
+        }
+    }
+    None
+}
+
+/// 检查扩展名是否在预览白名单内
+fn check_preview_ext(perms: &sharing_core::DirPermissions, filename: &str) -> bool {
+    let ext = filename
+        .rsplit('.')
+        .next()
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+    let Some(ref allowed) = perms.preview_extensions else {
+        return false;
+    };
+    !allowed.is_empty() && allowed.iter().any(|e| e.to_lowercase() == ext)
+}
+
+async fn extract_multipart_file(
+    mp: &mut Multipart,
+    name: &str,
+) -> (Option<Vec<u8>>, Option<String>) {
+    while let Ok(Some(field)) = mp.next_field().await {
+        if field.name().as_deref() == Some(name) {
+            let filename = field.file_name().map(String::from);
+            if let Ok(data) = field.bytes().await {
+                return (Some(data.to_vec()), filename);
+            }
+        }
+    }
+    (None, None)
+}
+
+/// POST /api/roots/{root}/items - 根据 Content-Type 分发：JSON（copy/mkdir/touch）或 Multipart（上传/ZIP解压）
+pub async fn post_items(
     State(state): State<ServerState>,
     Path(root): Path<String>,
     headers: HeaderMap,
     Query(query): Query<std::collections::HashMap<String, String>>,
-    Json(body): Json<PostJsonBody>,
+    request: Request,
 ) -> Response {
     let path = normalize_path(&query.get("path").map(|s| s.as_str()).unwrap_or(""));
+    let content_type = headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
 
+    if content_type.contains("application/json") {
+        let (_, req_body) = request.into_parts();
+        const MAX_JSON: usize = 1024 * 1024; // 1MB
+        let bytes = match body::to_bytes(req_body, MAX_JSON).await {
+            Ok(b) => b,
+            Err(_) => return json_err(StatusCode::BAD_REQUEST, "请求体读取失败"),
+        };
+        let body: PostJsonBody = match serde_json::from_slice(&bytes) {
+            Ok(b) => b,
+            Err(_) => return json_err(StatusCode::BAD_REQUEST, "无效的 JSON"),
+        };
+        return post_items_json_impl(state, root, headers, path, body).await;
+    }
+
+    if content_type.contains("multipart/form-data") {
+        let (parts, req_body) = request.into_parts();
+        let req = Request::from_parts(parts, req_body);
+        let multipart = match Multipart::from_request(req, &state).await {
+            Ok(m) => m,
+            Err(_) => return json_err(StatusCode::BAD_REQUEST, "无效的 multipart"),
+        };
+        return post_items_multipart_impl(State(state), root, headers, path, query, multipart).await;
+    }
+
+    json_err(StatusCode::BAD_REQUEST, "需要 application/json 或 multipart/form-data")
+}
+
+async fn post_items_multipart_impl(
+    State(state): State<ServerState>,
+    root: String,
+    headers: HeaderMap,
+    path: String,
+    query: std::collections::HashMap<String, String>,
+    mut multipart: Multipart,
+) -> Response {
+    if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
+        return resp;
+    }
+
+    let overwrite = query
+        .get("overwrite")
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(false);
+
+    let (file_data, filename) = extract_multipart_file(&mut multipart, "file").await;
+    let extract = extract_multipart_string(&mut multipart, "extract")
+        .await
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(false);
+
+    let (target_dir, perms) = match resolve_root_path(&state, &root, &path) {
+        Some(p) => p,
+        None => return json_err(StatusCode::NOT_FOUND, "目标路径不存在"),
+    };
+
+    if !target_dir.is_dir() || !target_dir.exists() {
+        return json_err(StatusCode::NOT_FOUND, "目标目录不存在");
+    }
+
+    let (file_data, filename) = match (file_data, filename) {
+        (Some(d), f) if !d.is_empty() => (d, f.unwrap_or_else(|| "upload".to_string())),
+        _ => return json_err(StatusCode::BAD_REQUEST, "缺少 file 字段"),
+    };
+
+    if extract {
+        // ZIP 解压（目录上传）
+        if !perms.dir_upload {
+            return json_err(StatusCode::FORBIDDEN, "无目录上传权限");
+        }
+        let max_mb = perms.upload_max_file_mb.unwrap_or(0);
+        if max_mb > 0 && file_data.len() as u64 > max_mb * 1024 * 1024 {
+            return json_err(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                &format!("ZIP 超过限制（最大 {} MB）", max_mb),
+            );
+        }
+        let mut archive = match zip::ZipArchive::new(std::io::Cursor::new(file_data)) {
+            Ok(a) => a,
+            Err(e) => return json_err(StatusCode::BAD_REQUEST, &format!("无效的 ZIP: {}", e)),
+        };
+        for i in 0..archive.len() {
+            let mut file = match archive.by_index(i) {
+                Ok(f) => f,
+                Err(e) => return json_err(StatusCode::BAD_REQUEST, &format!("ZIP 读取失败: {}", e)),
+            };
+            let name = match file.enclosed_name() {
+                Some(n) => n.to_path_buf(),
+                None => return json_err(StatusCode::BAD_REQUEST, "ZIP 包含非法路径"),
+            };
+            let out_path = target_dir.join(&name);
+            if file.is_dir() {
+                if let Err(e) = std::fs::create_dir_all(&out_path) {
+                    return json_err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        &format!("创建目录失败: {}", e),
+                    );
+                }
+            } else {
+                if let Some(parent) = out_path.parent() {
+                    if let Err(e) = std::fs::create_dir_all(parent) {
+                        return json_err(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            &format!("创建父目录失败: {}", e),
+                        );
+                    }
+                }
+                let mut out = match std::fs::File::create(&out_path) {
+                    Ok(f) => f,
+                    Err(e) => {
+                        return json_err(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            &format!("创建文件失败: {}", e),
+                        );
+                    }
+                };
+                if let Err(e) = std::io::copy(&mut file, &mut out) {
+                    return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("写入失败: {}", e));
+                }
+            }
+        }
+    } else {
+        // 单文件上传
+        if !perms.upload {
+            return json_err(StatusCode::FORBIDDEN, "无文件上传权限");
+        }
+        if !check_upload_ext(
+            perms.upload_allowed_ext.as_ref(),
+            perms.upload_denied_ext.as_ref(),
+            &filename,
+        ) {
+            return json_err(StatusCode::FORBIDDEN, "该文件类型不允许上传");
+        }
+        let max_mb = perms.upload_max_file_mb.unwrap_or(0);
+        if max_mb > 0 && file_data.len() as u64 > max_mb * 1024 * 1024 {
+            return json_err(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                &format!("文件超过限制（最大 {} MB）", max_mb),
+            );
+        }
+        let safe_name = StdPath::new(&filename)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("upload")
+            .to_string();
+        let target_path = target_dir.join(&safe_name);
+        if target_path.exists() && !overwrite {
+            return json_err(StatusCode::CONFLICT, "目标文件已存在，请传 overwrite=true 覆盖");
+        }
+        if let Err(e) = std::fs::write(&target_path, &file_data) {
+            return json_err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("写入失败: {}", e),
+            );
+        }
+    }
+
+    (
+        StatusCode::OK,
+        axum::Json(serde_json::json!({"ok": true})),
+    )
+        .into_response()
+}
+
+async fn post_items_json_impl(
+    state: ServerState,
+    root: String,
+    headers: HeaderMap,
+    path: String,
+    body: PostJsonBody,
+) -> Response {
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
         return resp;
     }

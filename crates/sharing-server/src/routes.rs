@@ -1,6 +1,6 @@
 //! 路由定义
 //!
-//! Web 共享页来自 web-share 构建产物，通过 include_dir 内嵌
+//! RESTful API 设计，无 legacy 兼容。Web 共享页来自 web-share 构建产物，通过 include_dir 内嵌。
 
 use axum::{
     extract::Path,
@@ -12,18 +12,12 @@ use axum::{
 use include_dir::{Dir, File};
 use tower_http::cors::CorsLayer;
 
-use crate::file_ops_handler::{delete_file, move_file, rename_file, serve_preview};
-use crate::handlers::{
-    download_sharing, get_protected_mounts, list_dir, list_roots, platform, serve_file,
-    ServerState,
-};
+use crate::handlers::{download_sharing, get_protected_mounts, list_roots, platform, ServerState};
 use crate::items_handler::{
     delete_items, get_items, get_items_content, get_items_preview, head_items, patch_items,
-    post_items_json,
+    post_items,
 };
 use crate::search_handler::search;
-use crate::upload_handler::{upload_dir, upload_file};
-use crate::zip_handler::serve_zip;
 use sharing_core::Config;
 
 /// 内嵌的 web-share 构建产物（由 build.rs 在构建前生成）
@@ -37,24 +31,21 @@ pub fn create_router(config: Config) -> Router {
     };
 
     Router::new()
-        .route("/api/roots", get(list_roots))
-        .route("/api/roots/:root/protected-mounts", get(get_protected_mounts))
-        .route("/api/roots/:root/items", get(get_items).head(head_items).post(post_items_json).patch(patch_items).delete(delete_items))
-        .route("/api/roots/:root/items/content", get(get_items_content))
-        .route("/api/roots/:root/items/preview", get(get_items_preview))
         .route("/api/system/platform", get(platform))
         .route("/api/system/client", get(download_sharing))
-        .route("/api/list", get(list_dir))
-        .route("/api/file", get(serve_file).post(upload_file))
-        .route("/api/zip", get(serve_zip))
-        .route("/api/dir-upload", post(upload_dir))
-        .route("/api/delete", post(delete_file))
-        .route("/api/rename", post(rename_file))
-        .route("/api/move", post(move_file))
-        .route("/api/preview", get(serve_preview))
         .route("/api/search", get(search))
-        .route("/api/platform", get(platform))
-        .route("/api/download-sharing", get(download_sharing))
+        .route("/api/roots", get(list_roots))
+        .route("/api/roots/:root/protected-mounts", get(get_protected_mounts))
+        .route(
+            "/api/roots/:root/items",
+            get(get_items)
+                .head(head_items)
+                .post(post_items)
+                .patch(patch_items)
+                .delete(delete_items),
+        )
+        .route("/api/roots/:root/items/content", get(get_items_content))
+        .route("/api/roots/:root/items/preview", get(get_items_preview))
         .route("/", get(redirect_to_share))
         .route("/share", get(serve_share_index))
         .route("/share/", get(serve_share_index))
@@ -100,10 +91,13 @@ fn serve_embedded_file(path: &str, file: &File) -> Response {
     let mime = mime_guess::from_path(path)
         .first_raw()
         .unwrap_or("application/octet-stream");
-    let mut res = Response::new(axum::body::Body::from(contents.into_iter().collect::<Vec<u8>>()));
+    let mut res = Response::new(axum::body::Body::from(
+        contents.into_iter().collect::<Vec<u8>>(),
+    ));
     res.headers_mut().insert(
         header::CONTENT_TYPE,
-        mime.parse().unwrap_or_else(|_| "application/octet-stream".parse().unwrap()),
+        mime.parse()
+            .unwrap_or_else(|_| "application/octet-stream".parse().unwrap()),
     );
     res
 }
