@@ -7,10 +7,16 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>Sharing 管理</h1>
-      <p class="subtitle">局域网文件共享</p>
+  <!-- 主界面：服务状态 + VFS 文件树 -->
+  <div id="view-main" class="view container">
+    <header class="main-header">
+      <div class="header-left">
+        <h1>Sharing 管理</h1>
+        <p class="subtitle">局域网文件共享</p>
+      </div>
+      <button id="btn-settings" type="button" class="btn-icon" title="设置" aria-label="设置">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
     </header>
 
     <section class="card">
@@ -33,33 +39,73 @@
     </section>
 
     <section class="card">
-      <h2>配置</h2>
-      <div class="form-row">
-        <div class="form-group">
-          <label>监听地址</label>
-          <input type="text" id="config-host" placeholder="0.0.0.0">
-        </div>
-        <div class="form-group">
-          <label>端口</label>
-          <input type="number" id="config-port" placeholder="8080" min="1" max="65535">
-        </div>
+      <h2>虚拟文件系统</h2>
+      <div id="main-vfs-area">
+        <p class="hint">加载中…</p>
       </div>
-      <div class="form-group">
-        <label class="checkbox-label">
-          <input type="checkbox" id="config-allow-hidden">
-          显示隐藏文件
-        </label>
-      </div>
-      <div class="form-group">
-        <label>虚拟文件系统</label>
-        <p class="hint">每个 VFS 包含多个挂载，对应一个共享根（如 v:0、v:1）</p>
-        <div class="vfs-list" id="vfs-list"></div>
-        <div class="dir-actions">
-          <button id="btn-add-vfs" type="button" class="btn-add">+ 添加虚拟文件系统</button>
-        </div>
-      </div>
-      <button id="btn-save" type="button">保存配置</button>
     </section>
+  </div>
+
+  <!-- 设置界面：菜单 + 内容区 -->
+  <div id="view-settings" class="view container" style="display:none;">
+    <header class="main-header">
+      <div class="header-left">
+        <button id="btn-back" type="button" class="btn-text">← 返回</button>
+        <h1>设置</h1>
+      </div>
+    </header>
+
+    <div class="settings-layout">
+      <nav class="settings-menu">
+        <button type="button" class="settings-menu-item active" data-panel="service">服务</button>
+        <button type="button" class="settings-menu-item" data-panel="vfs">虚拟文件系统</button>
+        <button type="button" class="settings-menu-item" data-panel="cache">缓存</button>
+      </nav>
+
+      <div class="settings-content">
+        <div id="panel-service" class="settings-panel active">
+          <section class="card">
+            <h2>服务配置</h2>
+            <div class="form-row">
+              <div class="form-group">
+                <label>监听地址</label>
+                <input type="text" id="config-host" placeholder="0.0.0.0">
+              </div>
+              <div class="form-group">
+                <label>端口</label>
+                <input type="number" id="config-port" placeholder="8080" min="1" max="65535">
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="checkbox-label">
+                <input type="checkbox" id="config-allow-hidden">
+                显示隐藏文件
+              </label>
+            </div>
+            <button id="btn-save" type="button">保存配置</button>
+          </section>
+        </div>
+
+        <div id="panel-vfs" class="settings-panel">
+          <section class="card">
+            <h2>虚拟文件系统</h2>
+            <p class="hint">每个 VFS 包含多个挂载，对应一个共享根（如 v:0、v:1）</p>
+            <div class="vfs-list" id="vfs-list"></div>
+            <div class="dir-actions">
+              <button id="btn-add-vfs" type="button" class="btn-add">+ 添加虚拟文件系统</button>
+            </div>
+          </section>
+        </div>
+
+        <div id="panel-cache" class="settings-panel">
+          <section class="card">
+            <h2>缓存</h2>
+            <p class="hint">目录打包下载缓存，可手动清除以释放磁盘空间。</p>
+            <button id="btn-clear-cache-settings" type="button">清除缓存</button>
+          </section>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- 权限配置弹窗 -->

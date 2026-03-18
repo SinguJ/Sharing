@@ -184,6 +184,20 @@ function normalizePath(p) {
   return s.startsWith('/') ? s : '/' + s;
 }
 
+/** 渲染主界面 VFS 占位区域（待 task 6 实现树形展示） */
+function renderMainVfsPlaceholder() {
+  const el = document.getElementById('main-vfs-area');
+  if (!el) return;
+  if (virtualFileSystems.length === 0) {
+    el.innerHTML = '<p class="hint">暂无虚拟文件系统，请前往设置中添加。</p>';
+    return;
+  }
+  el.innerHTML =
+    '<p class="hint">共 ' +
+    virtualFileSystems.length +
+    ' 个虚拟文件系统，详见设置中的树形配置。</p>';
+}
+
 /** 渲染 VFS 列表 */
 function renderVfsList() {
   const container = document.getElementById('vfs-list');
@@ -308,6 +322,7 @@ function renderVfsList() {
       );
     });
   });
+  renderMainVfsPlaceholder();
 }
 
 /** 加载配置 */
@@ -534,10 +549,45 @@ function cancelIndexBuild() {
   }
 }
 
+/** 切换到指定视图 */
+function showView(viewId) {
+  document.getElementById('view-main').style.display = viewId === 'view-main' ? '' : 'none';
+  document.getElementById('view-settings').style.display = viewId === 'view-settings' ? '' : 'none';
+}
+
+/** 切换到指定设置面板 */
+function showSettingsPanel(panelId) {
+  document.querySelectorAll('.settings-panel').forEach((p) => p.classList.remove('active'));
+  document.querySelectorAll('.settings-menu-item').forEach((b) => b.classList.remove('active'));
+  const panel = document.getElementById('panel-' + panelId);
+  const btn = document.querySelector('.settings-menu-item[data-panel="' + panelId + '"]');
+  if (panel) panel.classList.add('active');
+  if (btn) btn.classList.add('active');
+}
+
 // 初始化
 document.addEventListener('DOMContentLoaded', () => {
   loadConfig();
   refreshStatus();
+
+  document.getElementById('btn-settings').addEventListener('click', () => {
+    showView('view-settings');
+    showSettingsPanel('service');
+  });
+  document.getElementById('btn-back').addEventListener('click', () => showView('view-main'));
+  document.querySelectorAll('.settings-menu-item').forEach((btn) => {
+    btn.addEventListener('click', () => showSettingsPanel(btn.dataset.panel));
+  });
+  document.getElementById('btn-clear-cache-settings').addEventListener('click', async () => {
+    const invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      await invoke('clear_zip_cache');
+      alert('缓存已清除');
+    } catch (e) {
+      alert('清除失败: ' + String(e));
+    }
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
