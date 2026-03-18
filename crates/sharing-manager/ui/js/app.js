@@ -1017,20 +1017,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
   });
-  document.getElementById('btn-vfs-save').addEventListener('click', async () => {
-    if (currentEditingVfsIndex >= 0) {
-      virtualFileSystems[currentEditingVfsIndex].name =
-        document.getElementById('vfs-detail-name').value.trim() || '未命名';
-    }
-    await saveConfig();
-  });
   document.getElementById('btn-vfs-clear-expired').addEventListener('click', clearExpiredMounts);
-  document.getElementById('btn-vfs-remove').addEventListener('click', () => {
-    if (currentEditingVfsIndex < 0) return;
-    if (!confirm('确定要删除此虚拟文件系统吗？')) return;
-    removeVfs(currentEditingVfsIndex);
-    closeVfsDetail();
-  });
   document.getElementById('btn-add-virtual-dir-detail').addEventListener('click', () => {
     if (currentEditingVfsIndex >= 0) addVirtualDir(currentEditingVfsIndex);
   });
