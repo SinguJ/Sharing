@@ -182,7 +182,7 @@ button.primary:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-.dir-item .alias-input {
+.dir-item .name-input {
   width: 120px;
   padding: 0.35rem 0.5rem;
   border: 1px solid #ccc;

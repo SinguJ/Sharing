@@ -225,7 +225,7 @@ function renderVfsList() {
         <input type="checkbox" class="mount-enabled" ${mount.enabled !== false ? 'checked' : ''} data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="启用">
         <input type="text" class="mount-path-input" placeholder="/虚拟路径" value="${escapeHtml(mount.virtual_path || '/')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" style="width:100px">
         <span class="path" title="${escapeHtml(mount.real_path)}">→ ${escapeHtml(mount.real_path)}</span>
-        <input type="text" class="mount-alias-input" placeholder="别名" value="${escapeHtml(mount.alias || '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" style="width:80px">
+        <input type="text" class="mount-name-input" placeholder="名称" value="${escapeHtml(mount.name || '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" style="width:80px">
         <input type="text" class="mount-access-input" placeholder="访问码（可选）" value="${escapeHtml(mount.access_code || '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="该挂载的访问码" style="width:80px">
         <input type="datetime-local" class="mount-expires-input" value="${escapeHtml(mount.expires_at ? mount.expires_at.slice(0, 16) : '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="过期时间" style="width:160px">
         <button type="button" class="btn-perms" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="权限">权限</button>
@@ -270,11 +270,11 @@ function renderVfsList() {
         virtualFileSystems[vi].mounts[mi].virtual_path = v;
       });
     });
-    mountsContainer.querySelectorAll('.mount-alias-input').forEach((input) => {
+    mountsContainer.querySelectorAll('.mount-name-input').forEach((input) => {
       input.addEventListener('change', (e) => {
         const vi = parseInt(e.target.dataset.vfsIndex, 10);
         const mi = parseInt(e.target.dataset.mountIndex, 10);
-        virtualFileSystems[vi].mounts[mi].alias = input.value.trim() || null;
+        virtualFileSystems[vi].mounts[mi].name = input.value.trim() || null;
       });
     });
     mountsContainer.querySelectorAll('.mount-access-input').forEach((input) => {
@@ -327,7 +327,7 @@ async function loadConfig() {
       mounts: (vfs.mounts || []).map((m) => ({
         virtual_path: m.virtual_path || '/',
         real_path: typeof m.real_path === 'string' ? m.real_path : String(m.real_path || ''),
-        alias: m.alias || null,
+        name: m.name || null,
         enabled: m.enabled !== false,
         access_code: m.access_code || null,
         expires_at: m.expires_at || null,
@@ -357,7 +357,7 @@ async function saveConfig() {
       mounts: vfs.mounts.map((m) => ({
         virtual_path: m.virtual_path || '/',
         real_path: m.real_path,
-        alias: m.alias || null,
+        name: m.name || null,
         enabled: m.enabled !== false,
         access_code: m.access_code || null,
         expires_at: m.expires_at || null,
@@ -419,7 +419,7 @@ async function addMount(vfsIndex, type) {
     virtualFileSystems[vfsIndex].mounts.push({
       virtual_path: virtualPath,
       real_path: path,
-      alias: null,
+      name: null,
       enabled: true,
       access_code: null,
       expires_at: null,
