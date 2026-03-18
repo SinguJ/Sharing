@@ -127,6 +127,8 @@
       <div class="header-left">
         <button id="btn-vfs-back" type="button" class="btn-text">← 返回</button>
         <input type="text" id="vfs-detail-name" class="vfs-name-input" placeholder="虚拟文件系统名称" style="flex:1;max-width:300px">
+        <!-- 与 app.js 中 btn-vfs-save 绑定一致；缺失会导致初始化抛错，后续「添加虚拟文件系统」等按钮全部失效 -->
+        <button id="btn-vfs-save" type="button" class="btn-small" title="将当前配置写入磁盘">保存配置</button>
         <button id="btn-vfs-clear-expired" type="button" class="btn-icon" title="移除所有已过期挂载点">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
         </button>
