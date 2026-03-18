@@ -13,7 +13,7 @@ let currentPath = '';
  */
 async function fetchRoots() {
     const res = await fetch('/api/roots');
-    if (!res.ok) return [{ index: 0, alias: '默认' }];
+    if (!res.ok) return [{ index: 0, name: '默认' }];
     return res.json();
 }
 
@@ -262,7 +262,7 @@ async function init() {
         rootList.innerHTML = roots
             .map(
                 (r) =>
-                    `<li><a href="#" data-root="${r.id ?? r.index}">${escapeHtml(r.alias || '目录 ' + (r.id ?? r.index))}</a></li>`
+                    `<li><a href="#" data-root="${r.id ?? r.index}">${escapeHtml(r.name || '目录 ' + (r.id ?? r.index))}</a></li>`
             )
             .join('');
         rootList.querySelectorAll('a').forEach((a) => {

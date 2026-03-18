@@ -82,7 +82,7 @@
           @click="selectRoot(r.id)"
         >
           <i class="pi pi-folder root-card-icon" />
-          <span class="root-card-name">{{ r.name || r.alias || '目录 ' + r.id }}</span>
+          <span class="root-card-name">{{ r.name || '目录 ' + r.id }}</span>
         </button>
       </div>
     </div>

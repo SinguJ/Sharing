@@ -115,9 +115,9 @@ pub struct Mount {
     /// 本地真实路径
     #[serde(with = "path_serde")]
     pub real_path: PathBuf,
-    /// 显示别名（可选），不填则用 virtual_path 最后一段
+    /// 显示名称（可选），不填则用 virtual_path 最后一段
     #[serde(default)]
-    pub alias: Option<String>,
+    pub name: Option<String>,
     /// 是否启用
     #[serde(default = "default_true")]
     pub enabled: bool,

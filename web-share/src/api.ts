@@ -17,8 +17,6 @@ import {
 export interface RootInfo {
   id: string
   name?: string
-  /** @deprecated 使用 name */
-  alias?: string
 }
 
 export interface DirEntry {
