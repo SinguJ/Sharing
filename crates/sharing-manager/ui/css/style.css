@@ -548,6 +548,12 @@ button.primary:hover:not(:disabled) {
   padding: 0.2rem 0.4rem;
   font-size: 0.8rem;
 }
+.tree-table-actions .btn-icon {
+  padding: 0.25rem;
+}
+.dir-actions .btn-icon.btn-add {
+  margin-right: 0.5rem;
+}
 
 .path-display {
   display: block;

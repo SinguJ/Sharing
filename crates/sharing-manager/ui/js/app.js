@@ -8,6 +8,16 @@ function getInvoke() {
   return window.__TAURI__?.core?.invoke;
 }
 
+/** 图标 SVG（16x16） */
+const ICONS = {
+  gear: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  shield: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  folderPlus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>',
+  folderOpen: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="2 12 5 12 7 12 12 12"/></svg>',
+  filePlus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>',
+};
+
 /** 虚拟文件系统数据（内存中的列表） */
 let virtualFileSystems = [];
 
@@ -112,7 +122,6 @@ function openNodeConfigModal(vfsIndex, mountIndex, path) {
   document.getElementById('node-config-expires').value = mount.expires_at ? mount.expires_at.slice(0, 16) : '';
   document.getElementById('node-config-path').textContent = mount.real_path || '';
   document.getElementById('node-config-path-group').style.display = 'block';
-  document.getElementById('node-config-perms-group').style.display = 'block';
   document.getElementById('node-config-id-hint').textContent = '';
   document.getElementById('node-config-name-hint').textContent = '';
   document.getElementById('node-config-overlay').style.display = 'flex';
@@ -264,15 +273,32 @@ function normalizePath(p) {
   return s.startsWith('/') ? s : '/' + s;
 }
 
-/** 将扁平挂载列表转换为树形结构 */
-function mountsToTree(mounts) {
+/** 将虚拟目录与挂载列表转换为树形结构 */
+function mountsToTree(mounts, virtualDirs) {
   const root = { type: 'root', id: '', name: '/', children: [], path: '/' };
-  if (!mounts || mounts.length === 0) return root;
-
   const pathToNode = new Map();
   pathToNode.set('/', root);
 
-  for (const m of mounts) {
+  for (const vd of virtualDirs || []) {
+    const p = (vd.path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+    if (p === '/') continue;
+    const segs = p.slice(1).split('/');
+    let parentPath = '/';
+    let parent = root;
+    for (const seg of segs) {
+      const fullPath = parentPath === '/' ? '/' + seg : parentPath + '/' + seg;
+      let node = pathToNode.get(fullPath);
+      if (!node) {
+        node = { type: 'vdir', id: seg, name: vd.name || seg, path: fullPath, accessCode: vd.access_code || null, children: [] };
+        pathToNode.set(fullPath, node);
+        parent.children.push(node);
+      }
+      parent = node;
+      parentPath = fullPath;
+    }
+  }
+
+  for (const m of mounts || []) {
     if (!m.enabled) continue;
     const pathNorm = (m.virtual_path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
     const segments = pathNorm === '/' ? [] : pathNorm.slice(1).split('/');
@@ -284,8 +310,8 @@ function mountsToTree(mounts) {
       const fullPath = parentPath === '/' ? '/' + seg : parentPath + '/' + seg;
       let node = pathToNode.get(fullPath);
 
+      const isLast = i === segments.length - 1;
       if (!node) {
-        const isLast = i === segments.length - 1;
         if (isLast) {
           const looksLikeFile = /\.\w{1,6}$/.test(seg);
           node = {
@@ -303,6 +329,14 @@ function mountsToTree(mounts) {
         }
         pathToNode.set(fullPath, node);
         parent.children.push(node);
+      } else if (isLast) {
+        /* 挂载路径与虚拟目录重合时，用挂载信息覆盖 */
+        const looksLikeFile = /\.\w{1,6}$/.test(seg);
+        node.type = looksLikeFile ? 'file' : 'dir';
+        node.realPath = m.real_path;
+        node.accessCode = m.access_code || null;
+        node.expiresAt = m.expires_at || null;
+        if (m.name) node.name = m.name;
       }
       parent = node;
       parentPath = fullPath;
@@ -362,7 +396,7 @@ function renderMainVfsPlaceholder() {
   });
   html += '</div>';
 
-  const tree = mountsToTree(vfs.mounts || []);
+  const tree = mountsToTree(vfs.mounts || [], vfs.virtual_dirs || []);
   html += '<div class="vfs-tree">' + renderTreeNode(tree) + '</div>';
   if (tree.children.length === 0) {
     html += '<p class="hint">该 VFS 暂无挂载，请前往设置中添加。</p>';
@@ -386,7 +420,7 @@ function renderVfsList() {
   tbody.innerHTML = '';
 
   if (virtualFileSystems.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="3" class="dir-empty">暂无虚拟文件系统，点击下方按钮添加。</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4" class="dir-empty">暂无虚拟文件系统，点击下方按钮添加。</td></tr>';
     renderMainVfsPlaceholder();
     return;
   }
@@ -400,9 +434,23 @@ function renderVfsList() {
       <td>${escapeHtml(vfsId)}</td>
       <td>${escapeHtml(vfs.name || '未命名')}</td>
       <td>${mountCount}</td>
+      <td class="vfs-table-actions-col"><button type="button" class="btn-icon btn-small vfs-list-remove" data-vfs-index="${vfsIndex}" title="删除">${ICONS.trash}</button></td>
     `;
-    tr.addEventListener('click', () => openVfsDetail(vfsIndex));
+    tr.addEventListener('click', (e) => {
+      if (!e.target.closest('.vfs-list-remove')) openVfsDetail(vfsIndex);
+    });
     tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('.vfs-list-remove').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = parseInt(btn.dataset.vfsIndex, 10);
+      if (!confirm('确定要删除此虚拟文件系统吗？')) return;
+      removeVfs(idx);
+      saveConfigSilent();
+      renderVfsList();
+      renderMainVfsPlaceholder();
+    });
   });
   renderMainVfsPlaceholder();
 }
@@ -455,11 +503,10 @@ function renderVfsTreeTableNode(node, depth, pathToMount, vfsIndex) {
   let actions = '';
   if (node.type !== 'root') {
     if (hasMount) {
-      actions = '<button type="button" class="btn-small tree-node-config" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" data-path="' + escapeHtml(node.path) + '" title="设置">设置</button> ' +
-        '<button type="button" class="btn-perms btn-small" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="权限">权限</button> ' +
-        '<button type="button" class="btn-browse btn-small mount-browse" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="更换路径">浏览</button> ';
+      actions = '<button type="button" class="btn-icon btn-small tree-node-config" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" data-path="' + escapeHtml(node.path) + '" title="设置">' + ICONS.gear + '</button> ' +
+        '<button type="button" class="btn-icon btn-small btn-perms" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="权限">' + ICONS.shield + '</button> ';
     }
-    actions += '<button type="button" class="btn-remove btn-small tree-node-remove" data-path="' + escapeHtml(node.path) + '" title="删除">删除</button>';
+    actions += '<button type="button" class="btn-icon btn-small tree-node-remove" data-path="' + escapeHtml(node.path) + '" title="删除">' + ICONS.trash + '</button>';
   }
 
   const accessIcon = node.accessCode ? '<span class="tree-access-icon" title="访问码: ' + escapeHtml(node.accessCode) + '" aria-label="有访问码">🔒</span>' : '';
@@ -481,13 +528,8 @@ function renderVfsDetailMounts() {
 
   container.innerHTML = '';
 
-  if (mounts.length === 0) {
-    container.innerHTML = '<p class="dir-empty">暂无挂载，点击下方按钮添加。</p>';
-    selectedTreePath = '/';
-    return;
-  }
-
-  const tree = mountsToTree(mounts);
+  const virtualDirs = vfs.virtual_dirs || [];
+  const tree = mountsToTree(mounts, virtualDirs);
   const pathToMount = buildPathToMountIndex(mounts);
 
   function appendNode(node, depth) {
@@ -495,7 +537,10 @@ function renderVfsDetailMounts() {
       const rootRow = document.createElement('div');
       rootRow.className = 'tree-table-row root-row' + (selectedTreePath === '/' ? ' selected' : '');
       rootRow.dataset.path = '/';
-      rootRow.innerHTML = '<span class="tree-table-label">📂 / （根）</span><span class="tree-table-actions"></span>';
+      const rootActions = '<button type="button" class="btn-icon btn-small add-virtual-dir-root" title="添加子目录">' + ICONS.folderPlus + '</button> ' +
+        '<button type="button" class="btn-icon btn-small add-mount-dir-root" title="挂载目录">' + ICONS.folderOpen + '</button> ' +
+        '<button type="button" class="btn-icon btn-small add-mount-file-root" title="挂载文件">' + ICONS.filePlus + '</button>';
+      rootRow.innerHTML = '<span class="tree-table-label">📂 / （根）</span><span class="tree-table-actions">' + rootActions + '</span>';
       rootRow.addEventListener('click', (e) => {
         if (!e.target.closest('button')) {
           selectedTreePath = '/';
@@ -521,10 +566,25 @@ function renderVfsDetailMounts() {
 
   appendNode(tree, 0);
 
-  container.querySelectorAll('.mount-browse').forEach((btn) => {
+  container.querySelectorAll('.add-virtual-dir-root').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      browseMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10));
+      selectedTreePath = '/';
+      addVirtualDir(vi);
+    });
+  });
+  container.querySelectorAll('.add-mount-dir-root').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectedTreePath = '/';
+      addMount(vi, 'dir');
+    });
+  });
+  container.querySelectorAll('.add-mount-file-root').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectedTreePath = '/';
+      addMount(vi, 'file');
     });
   });
   container.querySelectorAll('.tree-node-config').forEach((btn) => {
@@ -543,18 +603,36 @@ function renderVfsDetailMounts() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const path = btn.dataset.path;
+      if (path === '/') return; /* 根不可删除 */
       const pathPrefix = path === '/' ? '/' : path + '/';
-      const toRemove = mounts
+      const vfs = virtualFileSystems[vi];
+      const toRemoveMounts = (mounts || [])
         .map((m, i) => {
           const p = (m.virtual_path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
           return { i, p, match: p === path || p.startsWith(pathPrefix) };
         })
         .filter((x) => x.match)
         .sort((a, b) => b.i - a.i);
-      if (toRemove.length === 0) return;
-      const msg = toRemove.length === 1 ? '确定删除此挂载？' : '确定删除此节点及其下 ' + toRemove.length + ' 个挂载？';
+      const toRemoveVdirs = (vfs.virtual_dirs || [])
+        .filter((vd) => (vd.path || '/').replace(/\/+/g, '/') !== '/')
+        .map((vd, i) => {
+          const p = (vd.path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+          return { vd, match: p === path || p.startsWith(pathPrefix) };
+        })
+        .filter((x) => x.match);
+      const total = toRemoveMounts.length + toRemoveVdirs.length;
+      if (total === 0) return;
+      const msg = total === 1 ? '确定删除此项？' : '确定删除此节点及其下 ' + total + ' 项？';
       if (!confirm(msg)) return;
-      toRemove.forEach(({ i }) => virtualFileSystems[vi].mounts.splice(i, 1));
+      toRemoveMounts.forEach(({ i }) => vfs.mounts.splice(i, 1));
+      vfs.virtual_dirs = (vfs.virtual_dirs || []).filter((vd) => {
+        const p = (vd.path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+        return p !== path && !p.startsWith(pathPrefix);
+      });
+      if (!vfs.virtual_dirs.some((vd) => (vd.path || '/') === '/')) {
+        vfs.virtual_dirs.unshift({ path: '/', id: '', name: '/', access_code: null });
+      }
+      saveConfigSilent();
       renderVfsDetailMounts();
       renderVfsList();
     });
@@ -571,20 +649,32 @@ async function loadConfig() {
     document.getElementById('config-port').value = config.server?.port ?? 8080;
     document.getElementById('config-allow-hidden').checked = config.server?.allow_hidden ?? false;
 
-    virtualFileSystems = (config.virtual_file_systems ?? []).map((vfs, i) => ({
-      id: vfs.id || `v:${i}`,
-      name: vfs.name || '未命名',
-      access_code: vfs.access_code || null,
-      mounts: (vfs.mounts || []).map((m) => ({
-        virtual_path: m.virtual_path || '/',
-        real_path: typeof m.real_path === 'string' ? m.real_path : String(m.real_path || ''),
-        name: m.name || null,
-        enabled: m.enabled !== false,
-        access_code: m.access_code || null,
-        expires_at: m.expires_at || null,
-        permissions: m.permissions ? { ...defaultPerms(), ...m.permissions } : defaultPerms(),
-      })),
-    }));
+    virtualFileSystems = (config.virtual_file_systems ?? []).map((vfs, i) => {
+      let vdirs = (vfs.virtual_dirs || []).map((vd) => ({
+        path: vd.path || '/',
+        id: vd.id || '',
+        name: vd.name || '',
+        access_code: vd.access_code || null,
+      }));
+      if (vdirs.length === 0 || !vdirs.some((vd) => vd.path === '/')) {
+        vdirs = [{ path: '/', id: '', name: '/', access_code: null }, ...vdirs];
+      }
+      return {
+        id: vfs.id || `v:${i}`,
+        name: vfs.name || '未命名',
+        access_code: vfs.access_code || null,
+        virtual_dirs: vdirs,
+        mounts: (vfs.mounts || []).map((m) => ({
+          virtual_path: m.virtual_path || '/',
+          real_path: typeof m.real_path === 'string' ? m.real_path : String(m.real_path || ''),
+          name: m.name || null,
+          enabled: m.enabled !== false,
+          access_code: m.access_code || null,
+          expires_at: m.expires_at || null,
+          permissions: m.permissions ? { ...defaultPerms(), ...m.permissions } : defaultPerms(),
+        })),
+      };
+    });
     renderVfsList();
   } catch (e) {
     console.error('加载配置失败:', e);
@@ -605,6 +695,7 @@ async function saveConfig() {
       id: vfs.id || `v:${i}`,
       name: vfs.name || '未命名',
       access_code: vfs.access_code || null,
+      virtual_dirs: (vfs.virtual_dirs || []).length ? vfs.virtual_dirs : [{ path: '/', id: '', name: '/', access_code: null }],
       mounts: vfs.mounts.map((m) => ({
         virtual_path: m.virtual_path || '/',
         real_path: m.real_path,
@@ -632,6 +723,39 @@ async function saveConfig() {
   }
 }
 
+/** 静默保存配置（不弹提示，用于失焦自动保存） */
+async function saveConfigSilent() {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  const host = document.getElementById('config-host')?.value?.trim() || '0.0.0.0';
+  const port = parseInt(document.getElementById('config-port')?.value, 10) || 8080;
+  const allowHidden = document.getElementById('config-allow-hidden')?.checked ?? false;
+  const config = {
+    virtual_file_systems: virtualFileSystems.map((vfs, i) => ({
+      id: vfs.id || `v:${i}`,
+      name: vfs.name || '未命名',
+      access_code: vfs.access_code || null,
+      virtual_dirs: (vfs.virtual_dirs || []).length ? vfs.virtual_dirs : [{ path: '/', id: '', name: '/', access_code: null }],
+      mounts: vfs.mounts.map((m) => ({
+        virtual_path: m.virtual_path || '/',
+        real_path: m.real_path,
+        name: m.name || null,
+        enabled: m.enabled !== false,
+        access_code: m.access_code || null,
+        expires_at: m.expires_at || null,
+        permissions: m.permissions ? { ...defaultPerms(), ...m.permissions } : defaultPerms(),
+      })),
+    })),
+    server: { host, port, allow_hidden: allowHidden, max_upload_size_mb: 0 },
+    access: { require_password: false, password_hash: null },
+  };
+  try {
+    await invoke('save_config', { config });
+  } catch (e) {
+    console.error('保存失败:', e);
+  }
+}
+
 /** 添加虚拟文件系统 */
 function addVfs() {
   const id = `v:${virtualFileSystems.length}`;
@@ -639,9 +763,34 @@ function addVfs() {
     id,
     name: '新文件系统',
     access_code: null,
+    virtual_dirs: [{ path: '/', id: '', name: '/', access_code: null }],
     mounts: [],
   });
   renderVfsList();
+}
+
+/** 添加虚拟目录 */
+function addVirtualDir(vfsIndex) {
+  const name = prompt('请输入虚拟目录名称（即路径段 ID，同级唯一）：');
+  if (!name || !name.trim()) return;
+  const id = name.trim().replace(/[/\\]/g, '_');
+  const parent = selectedTreePath === '/' ? '' : selectedTreePath.replace(/\/$/, '');
+  const path = parent ? parent + '/' + id : '/' + id;
+  const vfs = virtualFileSystems[vfsIndex];
+  if (!vfs.virtual_dirs) vfs.virtual_dirs = [{ path: '/', id: '', name: '/', access_code: null }];
+  const siblings = vfs.virtual_dirs.filter((vd) => {
+    const p = (vd.path || '/').replace(/\/+/g, '/');
+    const pp = p === '/' ? '' : p.replace(/\/$/, '').replace(/\/[^/]+$/, '');
+    return (parent || '') === pp;
+  });
+  if (siblings.some((vd) => (vd.id || vd.path.split('/').pop()) === id)) {
+    alert('同级已存在相同 ID');
+    return;
+  }
+  vfs.virtual_dirs.push({ path, id, name: id, access_code: null });
+  if (currentEditingVfsIndex === vfsIndex) renderVfsDetailMounts();
+  renderVfsList();
+  renderMainVfsPlaceholder();
 }
 
 /** 移除虚拟文件系统 */
@@ -859,6 +1008,15 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('btn-vfs-back').addEventListener('click', closeVfsDetail);
+  document.getElementById('vfs-detail-name').addEventListener('blur', () => {
+    if (currentEditingVfsIndex >= 0) {
+      const v = virtualFileSystems[currentEditingVfsIndex];
+      if (v) {
+        v.name = document.getElementById('vfs-detail-name').value.trim() || '未命名';
+        saveConfigSilent();
+      }
+    }
+  });
   document.getElementById('btn-vfs-save').addEventListener('click', async () => {
     if (currentEditingVfsIndex >= 0) {
       virtualFileSystems[currentEditingVfsIndex].name =
@@ -872,6 +1030,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!confirm('确定要删除此虚拟文件系统吗？')) return;
     removeVfs(currentEditingVfsIndex);
     closeVfsDetail();
+  });
+  document.getElementById('btn-add-virtual-dir-detail').addEventListener('click', () => {
+    if (currentEditingVfsIndex >= 0) addVirtualDir(currentEditingVfsIndex);
   });
   document.getElementById('btn-add-mount-dir-detail').addEventListener('click', () => {
     if (currentEditingVfsIndex >= 0) addMount(currentEditingVfsIndex, 'dir');
@@ -899,13 +1060,6 @@ document.addEventListener('DOMContentLoaded', () => {
       alert('选择失败: ' + String(e));
     }
   });
-  document.getElementById('node-config-perms-btn').addEventListener('click', () => {
-    document.getElementById('node-config-overlay').style.display = 'none';
-    openPermsModal(nodeConfigVfsIndex, nodeConfigMountIndex);
-    nodeConfigVfsIndex = -1;
-    nodeConfigMountIndex = -1;
-  });
-
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       scheduleIndexBuild();

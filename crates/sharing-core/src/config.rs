@@ -132,6 +132,20 @@ pub struct Mount {
     pub permissions: DirPermissions,
 }
 
+/// 虚拟目录（纯容器，无真实路径映射）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VirtualDir {
+    /// 虚拟路径，如 "/" 或 "/foo/bar"
+    pub path: String,
+    /// 路径段 ID，同级唯一
+    pub id: String,
+    /// 显示名称
+    pub name: String,
+    /// 访问码（可选）
+    #[serde(default)]
+    pub access_code: Option<String>,
+}
+
 /// 虚拟文件系统：一组挂载的集合，对应一个根标识（如 v:0, v:1）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VirtualFileSystem {
@@ -142,6 +156,9 @@ pub struct VirtualFileSystem {
     /// VFS 级访问码（可选），优先级低于挂载级
     #[serde(default)]
     pub access_code: Option<String>,
+    /// 虚拟目录列表（纯容器节点，默认含根 "/"）
+    #[serde(default)]
+    pub virtual_dirs: Vec<VirtualDir>,
     /// 挂载列表
     #[serde(default)]
     pub mounts: Vec<Mount>,
