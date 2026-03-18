@@ -82,7 +82,7 @@
           @click="selectRoot(r.id)"
         >
           <i class="pi pi-folder root-card-icon" />
-          <span class="root-card-name">{{ r.alias || '目录 ' + r.id }}</span>
+          <span class="root-card-name">{{ r.name || r.alias || '目录 ' + r.id }}</span>
         </button>
       </div>
     </div>
@@ -278,7 +278,7 @@ function formatSize(bytes: number): string {
 async function loadRoots() {
   roots.value = await fetchRoots()
   if (roots.value.length === 1 && !currentRoot.value) {
-    currentRoot.value = String(roots.value[0].id ?? roots.value[0].index ?? '0')
+    currentRoot.value = String(roots.value[0].id ?? 'v:0')
   }
 }
 
@@ -459,7 +459,7 @@ onMounted(async () => {
       currentRoot.value = hashRoot
     }
   } else if (roots.value.length === 1) {
-    currentRoot.value = String(roots.value[0].id ?? roots.value[0].index ?? '0')
+    currentRoot.value = String(roots.value[0].id ?? 'v:0')
   }
   if (currentRoot.value) loadList()
 })

@@ -1,6 +1,7 @@
 //! 配置管理模块
 //!
 //! 定义配置结构体，提供配置文件的读取与保存。
+//! 采用 virtual_file_systems 统一模型，已废弃 shared_dirs 与 virtual_mounts。
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -26,30 +27,11 @@ mod path_serde {
     }
 }
 
-/// 共享目录配置
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SharedDir {
-    /// 共享目录的绝对路径
-    #[serde(with = "path_serde")]
-    pub path: PathBuf,
-    /// 显示别名（可选）
-    pub alias: Option<String>,
-    /// 是否启用
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    /// 访问码（可选），设置后需输入正确访问码才能访问该目录
-    #[serde(default)]
-    pub access_code: Option<String>,
-    /// 权限与限制
-    #[serde(default)]
-    pub permissions: DirPermissions,
-}
-
 fn default_true() -> bool {
     true
 }
 
-/// 共享目录/挂载权限与限制
+/// 挂载权限与限制
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DirPermissions {
     /// 文件下载，默认 true
@@ -125,15 +107,16 @@ impl Default for DirPermissions {
     }
 }
 
-/// 虚拟文件系统挂载：将本地文件/目录映射到虚拟路径
+/// 挂载：将本地路径映射到虚拟路径
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VirtualMount {
-    /// 虚拟路径（如 "/docs"），在共享根下显示的名称取自最后一段
+pub struct Mount {
+    /// 虚拟路径（如 "/", "/abc", "/abc/efg/test"），以 / 开头，目录以 / 结尾
     pub virtual_path: String,
-    /// 本地真实路径（文件或目录）
+    /// 本地真实路径
     #[serde(with = "path_serde")]
     pub real_path: PathBuf,
     /// 显示别名（可选），不填则用 virtual_path 最后一段
+    #[serde(default)]
     pub alias: Option<String>,
     /// 是否启用
     #[serde(default = "default_true")]
@@ -141,12 +124,27 @@ pub struct VirtualMount {
     /// 访问码（可选），设置后需输入正确访问码才能访问该挂载
     #[serde(default)]
     pub access_code: Option<String>,
-    /// 过期时间（可选），ISO 8601 格式如 "2025-03-25T12:00:00Z"，超时后自动下线
+    /// 过期时间（可选），ISO 8601 格式如 "2025-03-25T12:00:00Z"
     #[serde(default)]
     pub expires_at: Option<String>,
     /// 权限与限制
     #[serde(default)]
     pub permissions: DirPermissions,
+}
+
+/// 虚拟文件系统：一组挂载的集合，对应一个根标识（如 v:0, v:1）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VirtualFileSystem {
+    /// VFS 标识，如 "v:0", "v:1"
+    pub id: String,
+    /// 显示名称，如 "工作区"
+    pub name: String,
+    /// VFS 级访问码（可选），优先级低于挂载级
+    #[serde(default)]
+    pub access_code: Option<String>,
+    /// 挂载列表
+    #[serde(default)]
+    pub mounts: Vec<Mount>,
 }
 
 /// 服务配置
@@ -188,12 +186,9 @@ pub struct AccessConfig {
 /// 完整配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
-    /// 共享目录列表
+    /// 虚拟文件系统列表（唯一数据源，替代原 shared_dirs 与 virtual_mounts）
     #[serde(default)]
-    pub shared_dirs: Vec<SharedDir>,
-    /// 虚拟文件系统挂载列表
-    #[serde(default)]
-    pub virtual_mounts: Vec<VirtualMount>,
+    pub virtual_file_systems: Vec<VirtualFileSystem>,
     /// 服务配置
     #[serde(default)]
     pub server: ServerConfig,
@@ -205,8 +200,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            shared_dirs: Vec::new(),
-            virtual_mounts: Vec::new(),
+            virtual_file_systems: Vec::new(),
             server: ServerConfig::default(),
             access: AccessConfig::default(),
         }

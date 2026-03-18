@@ -15,8 +15,7 @@ use walkdir::WalkDir;
 use zip::write::FileOptions;
 use zip::ZipWriter;
 
-use crate::handlers::{check_access_code, get_root_permissions, resolve_root_base, ServerState};
-use sharing_core::path::path_utils;
+use crate::handlers::{check_access_code, resolve_root_path, ServerState};
 
 /// 目录 ZIP 下载查询参数
 #[derive(Debug, Deserialize)]
@@ -118,26 +117,21 @@ pub async fn serve_zip(
     headers: HeaderMap,
     Query(query): Query<ZipQuery>,
 ) -> Response {
-    if let Err(resp) = check_access_code(&state, &query.root, &headers, query.code.as_ref()) {
+    if let Err(resp) = check_access_code(
+        &state,
+        &query.root,
+        &query.path,
+        &headers,
+        query.code.as_ref(),
+    ) {
         return resp;
     }
-    let (base_path, _base_is_dir) = match resolve_root_base(&state, &query.root) {
+    let (full_path, perms) = match resolve_root_path(&state, &query.root, &query.path) {
         Some(p) => p,
         None => {
             return (
                 StatusCode::NOT_FOUND,
-                axum::Json(serde_json::json!({"error": "共享目录或虚拟挂载不存在"})),
-            )
-                .into_response()
-        }
-    };
-
-    let full_path = match path_utils::resolve_within_root(&base_path, &query.path) {
-        Ok(p) => p,
-        Err(_) => {
-            return (
-                StatusCode::FORBIDDEN,
-                axum::Json(serde_json::json!({"error": "路径无效"})),
+                axum::Json(serde_json::json!({"error": "路径不存在"})),
             )
                 .into_response()
         }
@@ -160,14 +154,12 @@ pub async fn serve_zip(
     }
 
     // 权限校验：目录打包下载权限
-    if let Some(perms) = get_root_permissions(&state, &query.root) {
-        if !perms.dir_download {
-            return (
-                StatusCode::FORBIDDEN,
-                axum::Json(serde_json::json!({"error": "无目录打包下载权限"})),
-            )
-                .into_response();
-        }
+    if !perms.dir_download {
+        return (
+            StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({"error": "无目录打包下载权限"})),
+        )
+            .into_response();
     }
 
     let archive_name: String = full_path

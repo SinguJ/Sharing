@@ -9,10 +9,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use sharing_core::path::path_utils;
 use std::path::Path;
 
-use crate::handlers::{check_access_code, get_root_permissions, resolve_root_base, ServerState};
+use crate::handlers::{check_access_code, resolve_root_path, ServerState};
 
 /// 删除请求体
 #[derive(Debug, Deserialize)]
@@ -90,25 +89,22 @@ pub async fn delete_file(
     headers: HeaderMap,
     Json(body): Json<DeleteBody>,
 ) -> Response {
-    if let Err(resp) = check_access_code(&state, &body.root, &headers, body.code.as_ref()) {
+    if let Err(resp) = check_access_code(
+        &state,
+        &body.root,
+        &body.path,
+        &headers,
+        body.code.as_ref(),
+    ) {
         return resp;
     }
-    let (base_path, _) = match resolve_root_base(&state, &body.root) {
+    let (full_path, perms) = match resolve_root_path(&state, &body.root, &body.path) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "共享目录或虚拟挂载不存在"),
+        None => return json_err(StatusCode::NOT_FOUND, "路径不存在"),
     };
-    if let Some(perms) = get_root_permissions(&state, &body.root) {
-        if !perms.delete {
-            return json_err(StatusCode::FORBIDDEN, "无删除权限");
-        }
-    } else {
+    if !perms.delete {
         return json_err(StatusCode::FORBIDDEN, "无删除权限");
     }
-
-    let full_path = match path_utils::resolve_within_root(&base_path, &body.path) {
-        Ok(p) => p,
-        Err(_) => return json_err(StatusCode::FORBIDDEN, "路径无效"),
-    };
     if !full_path.exists() {
         return json_err(StatusCode::NOT_FOUND, "路径不存在");
     }
@@ -134,25 +130,22 @@ pub async fn rename_file(
     headers: HeaderMap,
     Json(body): Json<RenameBody>,
 ) -> Response {
-    if let Err(resp) = check_access_code(&state, &body.root, &headers, body.code.as_ref()) {
+    if let Err(resp) = check_access_code(
+        &state,
+        &body.root,
+        &body.path,
+        &headers,
+        body.code.as_ref(),
+    ) {
         return resp;
     }
-    let (base_path, _) = match resolve_root_base(&state, &body.root) {
+    let (full_path, perms) = match resolve_root_path(&state, &body.root, &body.path) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "共享目录或虚拟挂载不存在"),
+        None => return json_err(StatusCode::NOT_FOUND, "路径不存在"),
     };
-    if let Some(perms) = get_root_permissions(&state, &body.root) {
-        if !perms.rename {
-            return json_err(StatusCode::FORBIDDEN, "无重命名权限");
-        }
-    } else {
+    if !perms.rename {
         return json_err(StatusCode::FORBIDDEN, "无重命名权限");
     }
-
-    let full_path = match path_utils::resolve_within_root(&base_path, &body.path) {
-        Ok(p) => p,
-        Err(_) => return json_err(StatusCode::FORBIDDEN, "路径无效"),
-    };
     if !full_path.exists() {
         return json_err(StatusCode::NOT_FOUND, "路径不存在");
     }
@@ -166,7 +159,7 @@ pub async fn rename_file(
         return json_err(StatusCode::BAD_REQUEST, "新名称无效");
     }
 
-    let parent = full_path.parent().unwrap_or(&base_path);
+    let parent = full_path.parent().unwrap_or(&full_path);
     let dest = parent.join(&safe_new);
 
     if dest.exists() {
@@ -188,28 +181,31 @@ pub async fn move_file(
     headers: HeaderMap,
     Json(body): Json<MoveBody>,
 ) -> Response {
-    if let Err(resp) = check_access_code(&state, &body.root, &headers, body.code.as_ref()) {
+    if let Err(resp) = check_access_code(
+        &state,
+        &body.root,
+        &body.path,
+        &headers,
+        body.code.as_ref(),
+    ) {
         return resp;
     }
-    let (base_path, _) = match resolve_root_base(&state, &body.root) {
+    let (full_path, perms) = match resolve_root_path(&state, &body.root, &body.path) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "共享目录或虚拟挂载不存在"),
+        None => return json_err(StatusCode::NOT_FOUND, "路径不存在"),
     };
-    if let Some(perms) = get_root_permissions(&state, &body.root) {
-        if !perms.r#move {
-            return json_err(StatusCode::FORBIDDEN, "无移动权限");
-        }
-    } else {
+    if !perms.r#move {
         return json_err(StatusCode::FORBIDDEN, "无移动权限");
     }
-
-    let full_path = match path_utils::resolve_within_root(&base_path, &body.path) {
-        Ok(p) => p,
-        Err(_) => return json_err(StatusCode::FORBIDDEN, "路径无效"),
-    };
-    let target_path = match path_utils::resolve_within_root(&base_path, &body.target.trim_start_matches('/')) {
-        Ok(p) => p,
-        Err(_) => return json_err(StatusCode::FORBIDDEN, "目标路径无效"),
+    let (target_path, _) = match resolve_root_path(
+        &state,
+        &body.root,
+        &body.target.trim_start_matches('/'),
+    ) {
+        Some(p) => p,
+        None => {
+            return json_err(StatusCode::FORBIDDEN, "目标路径无效");
+        }
     };
     if !full_path.exists() {
         return json_err(StatusCode::NOT_FOUND, "路径不存在");
@@ -222,7 +218,7 @@ pub async fn move_file(
         return json_err(StatusCode::BAD_REQUEST, "不能移动到自身子目录");
     }
 
-    let target_parent = target_path.parent().unwrap_or(&base_path);
+    let target_parent = target_path.parent().unwrap_or(&full_path);
     if !target_parent.exists() {
         if let Err(e) = std::fs::create_dir_all(target_parent) {
             return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("创建目标目录失败: {}", e));
@@ -248,27 +244,23 @@ pub async fn serve_preview(
     headers: HeaderMap,
     Query(query): Query<PreviewQuery>,
 ) -> Response {
-    if let Err(resp) = check_access_code(&state, &query.root, &headers, query.code.as_ref()) {
+    if let Err(resp) = check_access_code(
+        &state,
+        &query.root,
+        &query.path,
+        &headers,
+        query.code.as_ref(),
+    ) {
         return resp;
     }
-    let (base_path, _) = match resolve_root_base(&state, &query.root) {
+    let (full_path, perms) = match resolve_root_path(&state, &query.root, &query.path) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "共享目录或虚拟挂载不存在"),
-    };
-
-    let full_path = match path_utils::resolve_within_root(&base_path, &query.path) {
-        Ok(p) => p,
-        Err(_) => return json_err(StatusCode::FORBIDDEN, "路径无效"),
+        None => return json_err(StatusCode::NOT_FOUND, "路径不存在"),
     };
 
     if !full_path.exists() || full_path.is_dir() {
         return json_err(StatusCode::NOT_FOUND, "文件不存在");
     }
-
-    let perms = match get_root_permissions(&state, &query.root) {
-        Some(p) => p,
-        None => return json_err(StatusCode::FORBIDDEN, "无预览权限"),
-    };
     if !perms.preview {
         return json_err(StatusCode::FORBIDDEN, "无预览权限");
     }
@@ -276,7 +268,7 @@ pub async fn serve_preview(
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("");
-    if !check_preview_ext(perms, filename) {
+    if !check_preview_ext(&perms, filename) {
         return json_err(StatusCode::FORBIDDEN, "该文件类型不允许预览");
     }
 

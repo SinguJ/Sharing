@@ -9,7 +9,8 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::handlers::{check_access_code, resolve_root_base, ServerState};
+use crate::handlers::{check_access_code, ServerState};
+use crate::vfs::get_vfs;
 use crate::index::{load_index, search_index};
 
 /// 检索查询参数
@@ -31,10 +32,10 @@ pub async fn search(
     headers: HeaderMap,
     Query(query): Query<SearchQuery>,
 ) -> Response {
-    if let Err(resp) = check_access_code(&state, &query.root, &headers, query.code.as_ref()) {
+    if let Err(resp) = check_access_code(&state, &query.root, "/", &headers, query.code.as_ref()) {
         return resp;
     }
-    if resolve_root_base(&state, &query.root).is_none() {
+    if get_vfs(&state.config, &query.root).is_none() {
         return (
             StatusCode::NOT_FOUND,
             axum::Json(serde_json::json!({"error": "共享目录或虚拟挂载不存在"})),

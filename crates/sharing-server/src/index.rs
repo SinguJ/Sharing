@@ -1,23 +1,16 @@
 //! 共享目录索引
 //!
-//! 对共享目录建立索引，支持按文件名、扩展名检索。索引文件存于缓存目录，
-//! 由管理端在界面后台/最小化/托盘时触发构建（带防抖）。
+//! 对虚拟文件系统建立索引，支持按文件名、扩展名检索。
+//! 索引按 VFS + 虚拟路径构建，存于缓存目录。
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use walkdir::WalkDir;
 
+use crate::vfs;
 use sharing_core::Config;
 
-/// 检查虚拟挂载是否已过期（与 handlers 逻辑一致）
-fn virtual_mount_expired(expires_at: Option<&String>) -> bool {
-    let Some(s) = expires_at else { return false };
-    chrono::DateTime::parse_from_rfc3339(s)
-        .map(|dt| dt.with_timezone(&chrono::Utc) < chrono::Utc::now())
-        .unwrap_or(false)
-}
-
-/// 索引条目：路径、名称、是否目录、扩展名
+/// 索引条目：虚拟路径、名称、是否目录、扩展名
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IndexEntry {
     pub path: String,
@@ -27,10 +20,10 @@ pub struct IndexEntry {
     pub ext: Option<String>,
 }
 
-/// 按 root 分组的索引：root_id -> entries
+/// 按 root_id 分组的索引：root_id -> entries（虚拟路径）
 pub type DirIndex = HashMap<String, Vec<IndexEntry>>;
 
-/// 索引文件路径（缓存目录/Sharing/index.json）
+/// 索引文件路径
 fn index_path() -> std::path::PathBuf {
     dirs::cache_dir()
         .or_else(|| Some(std::env::temp_dir()))
@@ -39,25 +32,20 @@ fn index_path() -> std::path::PathBuf {
         .join("index.json")
 }
 
-/// 根据当前配置构建索引并写入文件
-/// 遍历所有启用的共享目录及目录型虚拟挂载
+/// 根据当前配置构建索引
+/// 遍历所有 VFS 的启用的挂载，将虚拟路径下的文件加入索引
 pub fn build_index(config: &Config) -> Result<(), String> {
     let mut index = DirIndex::new();
     let allow_hidden = config.server.allow_hidden;
 
-    for (i, d) in config.shared_dirs.iter().enumerate().filter(|(_, d)| d.enabled) {
-        let root_id = i.to_string();
-        let entries = walk_dir_to_entries(&d.path, allow_hidden);
-        index.insert(root_id, entries);
-    }
-
-    for (i, v) in config.virtual_mounts.iter().enumerate()
-        .filter(|(_, v)| v.enabled && !virtual_mount_expired(v.expires_at.as_ref()))
-    {
-        if v.real_path.is_dir() {
-            let root_id = format!("v:{}", i);
-            let entries = walk_dir_to_entries(&v.real_path, allow_hidden);
-            index.insert(root_id, entries);
+    for vfs in &config.virtual_file_systems {
+        for mount in vfs.mounts.iter().filter(|m| {
+            m.enabled && !vfs::mount_expired(m.expires_at.as_ref()) && m.real_path.is_dir()
+        }) {
+            let virtual_prefix = normalize_virtual_path(&mount.virtual_path);
+            let entries = walk_dir_to_entries(&mount.real_path, &virtual_prefix, allow_hidden);
+            let list = index.entry(vfs.id.clone()).or_default();
+            list.extend(entries);
         }
     }
 
@@ -70,12 +58,27 @@ pub fn build_index(config: &Config) -> Result<(), String> {
     Ok(())
 }
 
-fn walk_dir_to_entries(root: &std::path::Path, allow_hidden: bool) -> Vec<IndexEntry> {
+fn normalize_virtual_path(v: &str) -> String {
+    let s = v.trim().trim_start_matches('/');
+    if s.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", s.split('/').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/"))
+    }
+}
+
+fn walk_dir_to_entries(
+    root: &std::path::Path,
+    virtual_prefix: &str,
+    allow_hidden: bool,
+) -> Vec<IndexEntry> {
     let mut entries = Vec::new();
     for e in WalkDir::new(root)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| allow_hidden || !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_entry(|e| {
+            allow_hidden || !e.file_name().to_string_lossy().starts_with('.')
+        })
         .filter_map(Result::ok)
     {
         let full = e.path();
@@ -83,15 +86,23 @@ fn walk_dir_to_entries(root: &std::path::Path, allow_hidden: bool) -> Vec<IndexE
             Ok(p) => p,
             Err(_) => continue,
         };
-        let path_str = rel.to_string_lossy().replace('\\', "/");
-        if path_str.is_empty() {
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        if rel_str.is_empty() {
             continue;
         }
-        let name = rel.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let virtual_path = if virtual_prefix == "/" {
+            format!("/{}", rel_str)
+        } else {
+            format!("{}/{}", virtual_prefix.trim_end_matches('/'), rel_str)
+        };
+        let name = rel
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
         let is_dir = full.is_dir();
         let ext = rel.extension().map(|e| e.to_string_lossy().to_lowercase().to_string());
         entries.push(IndexEntry {
-            path: path_str,
+            path: virtual_path,
             name,
             is_dir,
             ext,
@@ -100,7 +111,7 @@ fn walk_dir_to_entries(root: &std::path::Path, allow_hidden: bool) -> Vec<IndexE
     entries
 }
 
-/// 从文件加载索引，不存在则返回 None
+/// 从文件加载索引
 pub fn load_index() -> Option<DirIndex> {
     let path = index_path();
     let content = std::fs::read_to_string(&path).ok()?;
@@ -108,7 +119,6 @@ pub fn load_index() -> Option<DirIndex> {
 }
 
 /// 在索引中按 root 检索：文件名子串匹配、扩展名过滤
-/// q: 文件名关键字；ext: 扩展名，逗号分隔如 "jpg,png"
 pub fn search_index<'a>(
     index: &'a DirIndex,
     root: &str,

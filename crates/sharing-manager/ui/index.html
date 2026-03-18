@@ -51,18 +51,11 @@
         </label>
       </div>
       <div class="form-group">
-        <label>共享目录</label>
-        <div class="dir-list" id="dir-list"></div>
+        <label>虚拟文件系统</label>
+        <p class="hint">每个 VFS 包含多个挂载，对应一个共享根（如 v:0、v:1）</p>
+        <div class="vfs-list" id="vfs-list"></div>
         <div class="dir-actions">
-          <button id="btn-add-dir" type="button" class="btn-add">+ 添加目录</button>
-        </div>
-      </div>
-      <div class="form-group">
-        <label>虚拟文件系统（挂载到虚拟路径）</label>
-        <div class="dir-list" id="virt-list"></div>
-        <div class="dir-actions">
-          <button id="btn-add-virt-dir" type="button" class="btn-add">+ 挂载目录</button>
-          <button id="btn-add-virt-file" type="button" class="btn-add">+ 挂载文件</button>
+          <button id="btn-add-vfs" type="button" class="btn-add">+ 添加虚拟文件系统</button>
         </div>
       </div>
       <button id="btn-save" type="button">保存配置</button>

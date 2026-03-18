@@ -95,8 +95,59 @@ button.primary:hover:not(:disabled) {
   margin-bottom: 0;
 }
 
-.dir-list {
+.dir-list,
+.vfs-list {
   margin-bottom: 0.75rem;
+}
+
+.vfs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.vfs-card {
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: #fafafa;
+  padding: 0.75rem;
+}
+
+.vfs-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.vfs-name-input {
+  width: 120px !important;
+  padding: 0.35rem 0.5rem !important;
+  border: 1px solid #ccc !important;
+  border-radius: 4px !important;
+}
+
+.vfs-id {
+  font-size: 0.85rem;
+  color: #888;
+}
+
+.vfs-mounts {
+  border: 1px solid #eee;
+  border-radius: 4px;
+  background: #fff;
+  margin-bottom: 0.5rem;
+  min-height: 40px;
+}
+
+.hint {
+  font-size: 0.85rem;
+  color: #666;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.dir-list-inner {
   border: 1px solid #ddd;
   border-radius: 6px;
   background: #fafafa;

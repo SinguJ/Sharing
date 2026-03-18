@@ -8,6 +8,7 @@ mod index;
 mod routes;
 mod search_handler;
 mod upload_handler;
+mod vfs;
 mod zip_handler;
 
 pub use index::{build_index, load_index, search_index, IndexEntry};

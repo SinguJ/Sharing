@@ -5,7 +5,8 @@
 
 export interface RootInfo {
   id: string
-  index?: number
+  name?: string
+  /** @deprecated 使用 name */
   alias?: string
 }
 
@@ -31,7 +32,7 @@ export interface PlatformInfo {
 /** 获取共享根目录列表 */
 export async function fetchRoots(): Promise<RootInfo[]> {
   const res = await fetch('/api/roots')
-  if (!res.ok) return [{ id: '0', index: 0, alias: '默认' }]
+  if (!res.ok) return [{ id: 'v:0', name: '默认' }]
   return res.json()
 }
 

@@ -6,6 +6,6 @@ pub mod config;
 pub mod error;
 pub mod path;
 
-pub use config::{Config, DirPermissions, ServerConfig, SharedDir, VirtualMount};
+pub use config::{Config, DirPermissions, Mount, ServerConfig, VirtualFileSystem};
 pub use error::{Error, Result};
 pub use path::path_utils;

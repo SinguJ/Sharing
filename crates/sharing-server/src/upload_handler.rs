@@ -9,8 +9,7 @@ use axum::{
 };
 use std::path::Path;
 
-use crate::handlers::{check_access_code, get_root_permissions, resolve_root_base, ServerState};
-use sharing_core::path::path_utils;
+use crate::handlers::{check_access_code, resolve_root_path, ServerState};
 
 /// 检查上传扩展名是否允许（白名单/黑名单，逻辑与下载类似）
 fn check_upload_ext(
@@ -63,18 +62,16 @@ pub async fn upload_file(
         }
     };
 
-    if let Err(resp) = check_access_code(&state, &root, &headers, code.as_ref()) {
+    let target_path_norm = if path.is_empty() { "/" } else { path.trim_start_matches('/') };
+    let target_path_for_check = format!("/{}", target_path_norm);
+
+    if let Err(resp) = check_access_code(&state, &root, &target_path_for_check, &headers, code.as_ref()) {
         return resp;
     }
 
-    let (base_path, _) = match resolve_root_base(&state, &root) {
+    let (target_dir, perms) = match resolve_root_path(&state, &root, &target_path_for_check) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "共享目录或虚拟挂载不存在"),
-    };
-
-    let perms = match get_root_permissions(&state, &root) {
-        Some(p) => p,
-        None => return json_err(StatusCode::FORBIDDEN, "无上传权限"),
+        None => return json_err(StatusCode::NOT_FOUND, "路径不存在"),
     };
 
     if !perms.upload {
@@ -105,11 +102,6 @@ pub async fn upload_file(
         }
     }
 
-    let target_dir = match path_utils::resolve_within_root(&base_path, &path) {
-        Ok(p) => p,
-        Err(_) => return json_err(StatusCode::FORBIDDEN, "路径无效"),
-    };
-
     if !target_dir.exists() || !target_dir.is_dir() {
         return json_err(StatusCode::NOT_FOUND, "目标目录不存在");
     }
@@ -125,8 +117,10 @@ pub async fn upload_file(
             StatusCode::OK,
             axum::Json(serde_json::json!({
                 "ok": true,
-                "path": path_utils::to_relative_path(&base_path, &target_path)
-                    .unwrap_or_else(|| filename.clone()),
+                "path": target_path
+                    .strip_prefix(&target_dir)
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_else(|_| filename.clone()),
             })),
         )
             .into_response(),
@@ -162,18 +156,19 @@ pub async fn upload_dir(
         None => return json_err(StatusCode::BAD_REQUEST, "缺少 root 参数"),
     };
 
-    if let Err(resp) = check_access_code(&state, &root, &headers, code.as_ref()) {
+    let target_path_for_check = if path.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", path.trim_start_matches('/'))
+    };
+
+    if let Err(resp) = check_access_code(&state, &root, &target_path_for_check, &headers, code.as_ref()) {
         return resp;
     }
 
-    let (base_path, _) = match resolve_root_base(&state, &root) {
+    let (target_dir, perms) = match resolve_root_path(&state, &root, &target_path_for_check) {
         Some(p) => p,
-        None => return json_err(StatusCode::NOT_FOUND, "共享目录或虚拟挂载不存在"),
-    };
-
-    let perms = match get_root_permissions(&state, &root) {
-        Some(p) => p,
-        None => return json_err(StatusCode::FORBIDDEN, "无上传权限"),
+        None => return json_err(StatusCode::NOT_FOUND, "路径不存在"),
     };
 
     if !perms.dir_upload {
@@ -195,11 +190,6 @@ pub async fn upload_dir(
             );
         }
     }
-
-    let target_dir = match path_utils::resolve_within_root(&base_path, &path) {
-        Ok(p) => p,
-        Err(_) => return json_err(StatusCode::FORBIDDEN, "路径无效"),
-    };
 
     if !target_dir.exists() || !target_dir.is_dir() {
         return json_err(StatusCode::NOT_FOUND, "目标目录不存在");

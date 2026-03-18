@@ -1,20 +1,17 @@
 /**
  * Sharing 管理界面 - 前端逻辑
  *
- * 完全 GUI 化：共享目录通过列表管理，无需编辑 JSON
+ * 基于 virtual_file_systems 配置模型：每个 VFS 包含多个挂载
  */
 
 function getInvoke() {
   return window.__TAURI__?.core?.invoke;
 }
 
-/** 共享目录数据（内存中的列表） */
-let sharedDirs = [];
+/** 虚拟文件系统数据（内存中的列表） */
+let virtualFileSystems = [];
 
-/** 虚拟挂载数据 */
-let virtualMounts = [];
-
-/** 获取完整分享链接（用本机 IP 替换 0.0.0.0） */
+/** 获取完整分享链接 */
 function getShareUrl(status, localIp) {
   if (!status.running || !localIp) return null;
   const addr = status.address || '';
@@ -63,74 +60,38 @@ async function refreshStatus() {
   }
 }
 
-/** 渲染共享目录列表 */
-function renderDirList() {
-  const container = document.getElementById('dir-list');
-  container.innerHTML = '';
-
-  if (sharedDirs.length === 0) {
-    container.innerHTML = '<p class="dir-empty">暂无共享目录，点击下方按钮添加</p>';
-    return;
-  }
-
-  sharedDirs.forEach((dir, index) => {
-    const item = document.createElement('div');
-    item.className = 'dir-item';
-    item.dataset.index = index;
-    item.innerHTML = `
-      <input type="checkbox" class="dir-enabled" ${dir.enabled ? 'checked' : ''} data-index="${index}" title="启用">
-      <span class="path" title="${escapeHtml(dir.path)}">${escapeHtml(dir.path)}</span>
-      <input type="text" class="alias-input" placeholder="别名（可选）" value="${escapeHtml(dir.alias || '')}" data-index="${index}">
-      <input type="text" class="access-code-input" placeholder="访问码（可选）" value="${escapeHtml(dir.access_code || '')}" data-index="${index}" title="设置后需输入正确访问码才能访问">
-      <button type="button" class="btn-perms" data-index="${index}" data-type="dir" title="权限配置">权限</button>
-      <button type="button" class="btn-browse" data-index="${index}" title="更换目录">浏览</button>
-      <button type="button" class="btn-remove" data-index="${index}" title="移除">移除</button>
-    `;
-    container.appendChild(item);
-  });
-
-  // 绑定事件
-  container.querySelectorAll('.dir-enabled').forEach((cb) => {
-    cb.addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.index, 10);
-      sharedDirs[i].enabled = e.target.checked;
-    });
-  });
-  container.querySelectorAll('.alias-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.index, 10);
-      const v = e.target.value.trim();
-      sharedDirs[i].alias = v || null;
-    });
-  });
-  container.querySelectorAll('.access-code-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.index, 10);
-      const v = e.target.value.trim();
-      sharedDirs[i].access_code = v || null;
-    });
-  });
-  container.querySelectorAll('.btn-browse').forEach((btn) => {
-    btn.addEventListener('click', () => browseDir(parseInt(btn.dataset.index, 10)));
-  });
-  container.querySelectorAll('.btn-remove').forEach((btn) => {
-    btn.addEventListener('click', () => removeDir(parseInt(btn.dataset.index, 10)));
-  });
-  container.querySelectorAll('.btn-perms').forEach((btn) => {
-    btn.addEventListener('click', () => openPermsModal(parseInt(btn.dataset.index, 10), btn.dataset.type || 'dir'));
-  });
+/** 默认权限对象 */
+function defaultPerms() {
+  return {
+    download: true,
+    dir_download: true,
+    preview: true,
+    upload: false,
+    dir_upload: false,
+    delete: false,
+    rename: false,
+    move: false,
+    upload_max_file_mb: null,
+    upload_allowed_ext: null,
+    upload_denied_ext: null,
+    download_allowed_ext: null,
+    download_denied_ext: null,
+    dir_download_max_files: null,
+    dir_download_max_size_mb: null,
+    preview_extensions: null,
+  };
 }
 
-/** 权限配置弹窗：当前编辑的索引与类型 */
-let permsModalIndex = -1;
-let permsModalType = 'dir';
+/** 权限配置弹窗：当前编辑的 vfsIndex, mountIndex, type */
+let permsEditVfsIndex = -1;
+let permsEditMountIndex = -1;
 
-/** 打开权限配置弹窗 */
-function openPermsModal(index, type) {
-  permsModalIndex = index;
-  permsModalType = type;
-  const perms = type === 'dir' ? sharedDirs[index]?.permissions : virtualMounts[index]?.permissions;
-  const p = perms || {};
+function openPermsModal(vfsIndex, mountIndex) {
+  permsEditVfsIndex = vfsIndex;
+  permsEditMountIndex = mountIndex;
+  const vfs = virtualFileSystems[vfsIndex];
+  const mount = vfs?.mounts?.[mountIndex];
+  const p = mount?.permissions || defaultPerms();
   document.getElementById('perm-download').checked = p.download !== false;
   document.getElementById('perm-dir-download').checked = p.dir_download !== false;
   document.getElementById('perm-preview').checked = p.preview !== false;
@@ -150,9 +111,8 @@ function openPermsModal(index, type) {
   document.getElementById('perms-overlay').style.display = 'flex';
 }
 
-/** 从权限表单收集数据并保存到当前项 */
 function savePermsFromModal() {
-  if (permsModalIndex < 0) return;
+  if (permsEditVfsIndex < 0 || permsEditMountIndex < 0) return;
   const toArr = (s) =>
     (s || '')
       .split(',')
@@ -180,167 +140,21 @@ function savePermsFromModal() {
     dir_download_max_size_mb: toNum(document.getElementById('perm-dir-max-size-mb').value),
     preview_extensions: toArr(document.getElementById('perm-preview-ext').value) || null,
   };
-  if (permsModalType === 'dir') {
-    sharedDirs[permsModalIndex].permissions = perms;
-  } else {
-    virtualMounts[permsModalIndex].permissions = perms;
-  }
+  const vfs = virtualFileSystems[permsEditVfsIndex];
+  const mount = vfs?.mounts?.[permsEditMountIndex];
+  if (mount) mount.permissions = perms;
   document.getElementById('perms-overlay').style.display = 'none';
-  permsModalIndex = -1;
+  permsEditVfsIndex = -1;
+  permsEditMountIndex = -1;
 }
 
-/** 关闭权限弹窗（save=true 时先保存再关闭） */
 function closePermsModal(save) {
   if (save) savePermsFromModal();
   else {
     document.getElementById('perms-overlay').style.display = 'none';
-    permsModalIndex = -1;
+    permsEditVfsIndex = -1;
+    permsEditMountIndex = -1;
   }
-}
-
-/** 渲染虚拟挂载列表 */
-function renderVirtList() {
-  const container = document.getElementById('virt-list');
-  if (!container) return;
-  container.innerHTML = '';
-
-  if (virtualMounts.length === 0) {
-    container.innerHTML = '<p class="dir-empty">暂无虚拟挂载，可将本地文件/目录挂载到虚拟路径</p>';
-    return;
-  }
-
-  virtualMounts.forEach((v, index) => {
-    const item = document.createElement('div');
-    item.className = 'dir-item virt-item';
-    item.dataset.index = index;
-    item.innerHTML = `
-      <input type="checkbox" class="virt-enabled" ${v.enabled ? 'checked' : ''} data-index="${index}" title="启用">
-      <input type="text" class="virt-path-input" placeholder="/虚拟路径" value="${escapeHtml(v.virtual_path || '')}" data-index="${index}" style="width:100px">
-      <span class="path" title="${escapeHtml(v.real_path)}">→ ${escapeHtml(v.real_path)}</span>
-      <input type="text" class="virt-alias-input" placeholder="别名" value="${escapeHtml(v.alias || '')}" data-index="${index}" style="width:80px">
-      <input type="text" class="virt-access-code-input" placeholder="访问码（可选）" value="${escapeHtml(v.access_code || '')}" data-index="${index}" title="设置后需输入正确访问码才能访问" style="width:80px">
-      <input type="datetime-local" class="virt-expires-input" value="${escapeHtml(v.expires_at ? v.expires_at.slice(0, 16) : '')}" data-index="${index}" title="过期时间（UTC），超时后自动下线" style="width:160px">
-      <button type="button" class="btn-perms" data-index="${index}" data-type="virt" title="权限配置">权限</button>
-      <button type="button" class="btn-browse virt-browse" data-index="${index}" title="更换">浏览</button>
-      <button type="button" class="btn-remove" data-index="${index}" title="移除">移除</button>
-    `;
-    container.appendChild(item);
-  });
-
-  container.querySelectorAll('.virt-enabled').forEach((cb) => {
-    cb.addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.index, 10);
-      virtualMounts[i].enabled = e.target.checked;
-    });
-  });
-  container.querySelectorAll('.virt-path-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.index, 10);
-      virtualMounts[i].virtual_path = e.target.value.trim() || '/';
-    });
-  });
-  container.querySelectorAll('.virt-alias-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.index, 10);
-      virtualMounts[i].alias = e.target.value.trim() || null;
-    });
-  });
-  container.querySelectorAll('.virt-access-code-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.index, 10);
-      virtualMounts[i].access_code = e.target.value.trim() || null;
-    });
-  });
-  container.querySelectorAll('.virt-expires-input').forEach((input) => {
-    input.addEventListener('change', (e) => {
-      const i = parseInt(e.target.dataset.index, 10);
-      const v = e.target.value.trim();
-      virtualMounts[i].expires_at = v ? v + ':00Z' : null;
-    });
-  });
-  container.querySelectorAll('.virt-browse').forEach((btn) => {
-    btn.addEventListener('click', () => browseVirt(parseInt(btn.dataset.index, 10)));
-  });
-  container.querySelectorAll('.virt-item .btn-remove').forEach((btn) => {
-    btn.addEventListener('click', () => removeVirt(parseInt(btn.dataset.index, 10)));
-  });
-  container.querySelectorAll('#virt-list .btn-perms').forEach((btn) => {
-    btn.addEventListener('click', () => openPermsModal(parseInt(btn.dataset.index, 10), 'virt'));
-  });
-}
-
-/** 权限弹窗：当前编辑的 index 与 type */
-let permsEditIndex = -1;
-let permsEditType = 'dir';
-
-/** 打开权限配置弹窗 */
-function openPermsModal(index, type) {
-  permsEditIndex = index;
-  permsEditType = type;
-  const p = type === 'dir' ? sharedDirs[index]?.permissions : virtualMounts[index]?.permissions;
-  if (!p) return;
-  // 填充表单
-  document.getElementById('perm-download').checked = p.download !== false;
-  document.getElementById('perm-dir-download').checked = p.dir_download !== false;
-  document.getElementById('perm-preview').checked = p.preview !== false;
-  document.getElementById('perm-upload').checked = p.upload === true;
-  document.getElementById('perm-dir-upload').checked = p.dir_upload === true;
-  document.getElementById('perm-delete').checked = p.delete === true;
-  document.getElementById('perm-rename').checked = p.rename === true;
-  document.getElementById('perm-move').checked = p.move === true;
-  document.getElementById('perm-upload-max-mb').value = p.upload_max_file_mb != null ? p.upload_max_file_mb : '';
-  document.getElementById('perm-upload-allowed').value = (p.upload_allowed_ext || []).join(',');
-  document.getElementById('perm-upload-denied').value = (p.upload_denied_ext || []).join(',');
-  document.getElementById('perm-download-allowed').value = (p.download_allowed_ext || []).join(',');
-  document.getElementById('perm-download-denied').value = (p.download_denied_ext || []).join(',');
-  document.getElementById('perm-dir-max-files').value = p.dir_download_max_files != null ? p.dir_download_max_files : '';
-  document.getElementById('perm-dir-max-size-mb').value = p.dir_download_max_size_mb != null ? p.dir_download_max_size_mb : '';
-  document.getElementById('perm-preview-ext').value = (p.preview_extensions || []).join(',');
-  document.getElementById('perms-overlay').style.display = 'flex';
-}
-
-/** 从表单收集权限并关闭弹窗 */
-function closePermsModal(save) {
-  if (save && permsEditIndex >= 0) {
-    const perms = {
-      download: document.getElementById('perm-download').checked,
-      dir_download: document.getElementById('perm-dir-download').checked,
-      preview: document.getElementById('perm-preview').checked,
-      upload: document.getElementById('perm-upload').checked,
-      dir_upload: document.getElementById('perm-dir-upload').checked,
-      delete: document.getElementById('perm-delete').checked,
-      rename: document.getElementById('perm-rename').checked,
-      move: document.getElementById('perm-move').checked,
-      upload_max_file_mb: parseNum(document.getElementById('perm-upload-max-mb').value),
-      upload_allowed_ext: parseCommaList(document.getElementById('perm-upload-allowed').value),
-      upload_denied_ext: parseCommaList(document.getElementById('perm-upload-denied').value),
-      download_allowed_ext: parseCommaList(document.getElementById('perm-download-allowed').value),
-      download_denied_ext: parseCommaList(document.getElementById('perm-download-denied').value),
-      dir_download_max_files: parseNum(document.getElementById('perm-dir-max-files').value),
-      dir_download_max_size_mb: parseNum(document.getElementById('perm-dir-max-size-mb').value),
-      preview_extensions: parseCommaList(document.getElementById('perm-preview-ext').value),
-    };
-    if (permsEditType === 'dir' && sharedDirs[permsEditIndex]) {
-      sharedDirs[permsEditIndex].permissions = perms;
-    } else if (permsEditType === 'virt' && virtualMounts[permsEditIndex]) {
-      virtualMounts[permsEditIndex].permissions = perms;
-    }
-  }
-  document.getElementById('perms-overlay').style.display = 'none';
-  permsEditIndex = -1;
-}
-
-function parseNum(s) {
-  const n = parseInt(String(s).trim(), 10);
-  return isNaN(n) || n < 0 ? null : n;
-}
-
-function parseCommaList(s) {
-  const arr = String(s || '')
-    .split(',')
-    .map((x) => x.trim().toLowerCase())
-    .filter(Boolean);
-  return arr.length ? arr : null;
 }
 
 function escapeHtml(s) {
@@ -350,7 +164,153 @@ function escapeHtml(s) {
   return div.innerHTML;
 }
 
-/** 加载配置到表单 */
+/** 检查挂载路径是否覆盖（A 是 B 的前缀或反之） */
+function checkMountOverlap(virtualPath, vfsIndex, excludeMountIndex) {
+  const vfs = virtualFileSystems[vfsIndex];
+  if (!vfs) return null;
+  const a = normalizePath(virtualPath);
+  for (let i = 0; i < vfs.mounts.length; i++) {
+    if (i === excludeMountIndex) continue;
+    const b = normalizePath(vfs.mounts[i].virtual_path);
+    if (a === b || a.startsWith(b + '/') || b.startsWith(a + '/')) {
+      return vfs.mounts[i];
+    }
+  }
+  return null;
+}
+
+function normalizePath(p) {
+  const s = String(p || '').trim().replace(/\/+/g, '/');
+  return s.startsWith('/') ? s : '/' + s;
+}
+
+/** 渲染 VFS 列表 */
+function renderVfsList() {
+  const container = document.getElementById('vfs-list');
+  container.innerHTML = '';
+
+  if (virtualFileSystems.length === 0) {
+    container.innerHTML =
+      '<p class="dir-empty">暂无虚拟文件系统，点击下方按钮添加。每个 VFS 可包含多个挂载。</p>';
+    return;
+  }
+
+  virtualFileSystems.forEach((vfs, vfsIndex) => {
+    const vfsId = vfs.id || `v:${vfsIndex}`;
+    const vfsCard = document.createElement('div');
+    vfsCard.className = 'vfs-card';
+    vfsCard.dataset.vfsIndex = vfsIndex;
+    vfsCard.innerHTML = `
+      <div class="vfs-header">
+        <input type="text" class="vfs-name-input" placeholder="名称" value="${escapeHtml(vfs.name || '')}" data-vfs-index="${vfsIndex}">
+        <span class="vfs-id">${escapeHtml(vfsId)}</span>
+        <input type="text" class="vfs-access-input" placeholder="VFS 访问码（可选）" value="${escapeHtml(vfs.access_code || '')}" data-vfs-index="${vfsIndex}" title="整个 VFS 的访问码" style="width:120px">
+        <button type="button" class="btn-remove vfs-remove" data-vfs-index="${vfsIndex}" title="移除该 VFS">移除</button>
+      </div>
+      <div class="vfs-mounts" data-vfs-index="${vfsIndex}"></div>
+      <div class="dir-actions">
+        <button type="button" class="btn-add add-mount-dir" data-vfs-index="${vfsIndex}">+ 挂载目录</button>
+        <button type="button" class="btn-add add-mount-file" data-vfs-index="${vfsIndex}">+ 挂载文件</button>
+      </div>
+    `;
+    container.appendChild(vfsCard);
+
+    const mountsContainer = vfsCard.querySelector('.vfs-mounts');
+    (vfs.mounts || []).forEach((mount, mountIndex) => {
+      const item = document.createElement('div');
+      item.className = 'dir-item mount-item';
+      item.dataset.vfsIndex = vfsIndex;
+      item.dataset.mountIndex = mountIndex;
+      item.innerHTML = `
+        <input type="checkbox" class="mount-enabled" ${mount.enabled !== false ? 'checked' : ''} data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="启用">
+        <input type="text" class="mount-path-input" placeholder="/虚拟路径" value="${escapeHtml(mount.virtual_path || '/')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" style="width:100px">
+        <span class="path" title="${escapeHtml(mount.real_path)}">→ ${escapeHtml(mount.real_path)}</span>
+        <input type="text" class="mount-alias-input" placeholder="别名" value="${escapeHtml(mount.alias || '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" style="width:80px">
+        <input type="text" class="mount-access-input" placeholder="访问码（可选）" value="${escapeHtml(mount.access_code || '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="该挂载的访问码" style="width:80px">
+        <input type="datetime-local" class="mount-expires-input" value="${escapeHtml(mount.expires_at ? mount.expires_at.slice(0, 16) : '')}" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="过期时间" style="width:160px">
+        <button type="button" class="btn-perms" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="权限">权限</button>
+        <button type="button" class="btn-browse mount-browse" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="更换">浏览</button>
+        <button type="button" class="btn-remove" data-vfs-index="${vfsIndex}" data-mount-index="${mountIndex}" title="移除挂载">移除</button>
+      `;
+      mountsContainer.appendChild(item);
+    });
+
+    // 绑定 VFS 级事件
+    vfsCard.querySelector('.vfs-name-input').addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.vfsIndex, 10);
+      virtualFileSystems[i].name = e.target.value.trim() || '未命名';
+    });
+    vfsCard.querySelector('.vfs-access-input').addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.vfsIndex, 10);
+      virtualFileSystems[i].access_code = e.target.value.trim() || null;
+    });
+    vfsCard.querySelector('.vfs-remove').addEventListener('click', () => removeVfs(parseInt(vfsCard.querySelector('.vfs-remove').dataset.vfsIndex, 10)));
+
+    vfsCard.querySelector('.add-mount-dir').addEventListener('click', () => addMount(parseInt(vfsCard.querySelector('.add-mount-dir').dataset.vfsIndex, 10), 'dir'));
+    vfsCard.querySelector('.add-mount-file').addEventListener('click', () => addMount(parseInt(vfsCard.querySelector('.add-mount-file').dataset.vfsIndex, 10), 'file'));
+
+    // 绑定挂载级事件
+    mountsContainer.querySelectorAll('.mount-enabled').forEach((cb) => {
+      cb.addEventListener('change', (e) => {
+        const vi = parseInt(e.target.dataset.vfsIndex, 10);
+        const mi = parseInt(e.target.dataset.mountIndex, 10);
+        virtualFileSystems[vi].mounts[mi].enabled = e.target.checked;
+      });
+    });
+    mountsContainer.querySelectorAll('.mount-path-input').forEach((input) => {
+      input.addEventListener('change', (e) => {
+        const vi = parseInt(e.target.dataset.vfsIndex, 10);
+        const mi = parseInt(e.target.dataset.mountIndex, 10);
+        const v = e.target.value.trim() || '/';
+        const overlap = checkMountOverlap(v, vi, mi);
+        if (overlap && !confirm(`路径 "${v}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`)) {
+          input.value = virtualFileSystems[vi].mounts[mi].virtual_path || '/';
+          return;
+        }
+        virtualFileSystems[vi].mounts[mi].virtual_path = v;
+      });
+    });
+    mountsContainer.querySelectorAll('.mount-alias-input').forEach((input) => {
+      input.addEventListener('change', (e) => {
+        const vi = parseInt(e.target.dataset.vfsIndex, 10);
+        const mi = parseInt(e.target.dataset.mountIndex, 10);
+        virtualFileSystems[vi].mounts[mi].alias = input.value.trim() || null;
+      });
+    });
+    mountsContainer.querySelectorAll('.mount-access-input').forEach((input) => {
+      input.addEventListener('change', (e) => {
+        const vi = parseInt(e.target.dataset.vfsIndex, 10);
+        const mi = parseInt(e.target.dataset.mountIndex, 10);
+        virtualFileSystems[vi].mounts[mi].access_code = input.value.trim() || null;
+      });
+    });
+    mountsContainer.querySelectorAll('.mount-expires-input').forEach((input) => {
+      input.addEventListener('change', (e) => {
+        const vi = parseInt(e.target.dataset.vfsIndex, 10);
+        const mi = parseInt(e.target.dataset.mountIndex, 10);
+        const v = e.target.value.trim();
+        virtualFileSystems[vi].mounts[mi].expires_at = v ? v + ':00Z' : null;
+      });
+    });
+    mountsContainer.querySelectorAll('.mount-browse').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        browseMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
+      );
+    });
+    mountsContainer.querySelectorAll('.btn-perms').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        openPermsModal(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
+      );
+    });
+    mountsContainer.querySelectorAll('.mount-item .btn-remove').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        removeMount(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10))
+      );
+    });
+  });
+}
+
+/** 加载配置 */
 async function loadConfig() {
   const invoke = getInvoke();
   if (!invoke) return;
@@ -360,119 +320,49 @@ async function loadConfig() {
     document.getElementById('config-port').value = config.server?.port ?? 8080;
     document.getElementById('config-allow-hidden').checked = config.server?.allow_hidden ?? false;
 
-    // 默认权限：下载、目录下载、预览启用；其余关闭
-    const defaultPerms = () => ({
-      download: true,
-      dir_download: true,
-      preview: true,
-      upload: false,
-      dir_upload: false,
-      delete: false,
-      rename: false,
-      move: false,
-      upload_max_file_mb: null,
-      upload_allowed_ext: null,
-      upload_denied_ext: null,
-      download_allowed_ext: null,
-      download_denied_ext: null,
-      dir_download_max_files: null,
-      dir_download_max_size_mb: null,
-      preview_extensions: null,
-    });
-    sharedDirs = (config.shared_dirs ?? []).map((d) => ({
-      path: typeof d.path === 'string' ? d.path : (d.path?.toString?.() || ''),
-      alias: d.alias || null,
-      enabled: d.enabled !== false,
-      access_code: d.access_code || null,
-      permissions: d.permissions ? { ...defaultPerms(), ...d.permissions } : defaultPerms(),
+    virtualFileSystems = (config.virtual_file_systems ?? []).map((vfs, i) => ({
+      id: vfs.id || `v:${i}`,
+      name: vfs.name || '未命名',
+      access_code: vfs.access_code || null,
+      mounts: (vfs.mounts || []).map((m) => ({
+        virtual_path: m.virtual_path || '/',
+        real_path: typeof m.real_path === 'string' ? m.real_path : String(m.real_path || ''),
+        alias: m.alias || null,
+        enabled: m.enabled !== false,
+        access_code: m.access_code || null,
+        expires_at: m.expires_at || null,
+        permissions: m.permissions ? { ...defaultPerms(), ...m.permissions } : defaultPerms(),
+      })),
     }));
-    virtualMounts = (config.virtual_mounts ?? []).map((v) => ({
-      virtual_path: v.virtual_path || '/',
-      real_path: typeof v.real_path === 'string' ? v.real_path : (v.real_path?.toString?.() || ''),
-      alias: v.alias || null,
-      enabled: v.enabled !== false,
-      access_code: v.access_code || null,
-      expires_at: v.expires_at || null,
-      permissions: v.permissions ? { ...defaultPerms(), ...v.permissions } : defaultPerms(),
-    }));
-    renderDirList();
-    renderVirtList();
+    renderVfsList();
   } catch (e) {
     console.error('加载配置失败:', e);
   }
 }
 
-/** 从表单收集配置并保存 */
+/** 保存配置 */
 async function saveConfig() {
   const invoke = getInvoke();
   if (!invoke) return;
-
-  // 同步输入框中的别名和访问码到 sharedDirs
-  document.querySelectorAll('.alias-input').forEach((input) => {
-    const i = parseInt(input.dataset.index, 10);
-    if (sharedDirs[i]) sharedDirs[i].alias = input.value.trim() || null;
-  });
-  document.querySelectorAll('.access-code-input').forEach((input) => {
-    const i = parseInt(input.dataset.index, 10);
-    if (sharedDirs[i]) sharedDirs[i].access_code = input.value.trim() || null;
-  });
 
   const host = document.getElementById('config-host').value.trim() || '0.0.0.0';
   const port = parseInt(document.getElementById('config-port').value, 10) || 8080;
   const allowHidden = document.getElementById('config-allow-hidden').checked;
 
-  document.querySelectorAll('.virt-path-input').forEach((input) => {
-    const i = parseInt(input.dataset.index, 10);
-    if (virtualMounts[i]) virtualMounts[i].virtual_path = input.value.trim() || '/';
-  });
-  document.querySelectorAll('.virt-alias-input').forEach((input) => {
-    const i = parseInt(input.dataset.index, 10);
-    if (virtualMounts[i]) virtualMounts[i].alias = input.value.trim() || null;
-  });
-  document.querySelectorAll('.virt-access-code-input').forEach((input) => {
-    const i = parseInt(input.dataset.index, 10);
-    if (virtualMounts[i]) virtualMounts[i].access_code = input.value.trim() || null;
-  });
-  document.querySelectorAll('.virt-expires-input').forEach((input) => {
-    const i = parseInt(input.dataset.index, 10);
-    const v = input.value.trim();
-    if (virtualMounts[i]) virtualMounts[i].expires_at = v ? v + ':00Z' : null;
-  });
-
-  const defaultPerms = () => ({
-    download: true,
-    dir_download: true,
-    preview: true,
-    upload: false,
-    dir_upload: false,
-    delete: false,
-    rename: false,
-    move: false,
-    upload_max_file_mb: null,
-    upload_allowed_ext: null,
-    upload_denied_ext: null,
-    download_allowed_ext: null,
-    download_denied_ext: null,
-    dir_download_max_files: null,
-    dir_download_max_size_mb: null,
-    preview_extensions: null,
-  });
   const config = {
-    shared_dirs: sharedDirs.map((d) => ({
-      path: d.path,
-      alias: d.alias,
-      enabled: d.enabled,
-      access_code: d.access_code || null,
-      permissions: d.permissions ? { ...defaultPerms(), ...d.permissions } : defaultPerms(),
-    })),
-    virtual_mounts: virtualMounts.map((v) => ({
-      virtual_path: v.virtual_path,
-      real_path: v.real_path,
-      alias: v.alias,
-      enabled: v.enabled,
-      access_code: v.access_code || null,
-      expires_at: v.expires_at || null,
-      permissions: v.permissions ? { ...defaultPerms(), ...v.permissions } : defaultPerms(),
+    virtual_file_systems: virtualFileSystems.map((vfs, i) => ({
+      id: vfs.id || `v:${i}`,
+      name: vfs.name || '未命名',
+      access_code: vfs.access_code || null,
+      mounts: vfs.mounts.map((m) => ({
+        virtual_path: m.virtual_path || '/',
+        real_path: m.real_path,
+        alias: m.alias || null,
+        enabled: m.enabled !== false,
+        access_code: m.access_code || null,
+        expires_at: m.expires_at || null,
+        permissions: m.permissions ? { ...defaultPerms(), ...m.permissions } : defaultPerms(),
+      })),
     })),
     server: {
       host,
@@ -491,110 +381,74 @@ async function saveConfig() {
   }
 }
 
-/** 添加共享目录 */
-async function addSharedDir() {
+/** 添加虚拟文件系统 */
+function addVfs() {
+  const id = `v:${virtualFileSystems.length}`;
+  virtualFileSystems.push({
+    id,
+    name: '新文件系统',
+    access_code: null,
+    mounts: [],
+  });
+  renderVfsList();
+}
+
+/** 移除虚拟文件系统 */
+function removeVfs(vfsIndex) {
+  virtualFileSystems.splice(vfsIndex, 1);
+  // 重新分配 id
+  virtualFileSystems.forEach((vfs, i) => {
+    vfs.id = `v:${i}`;
+  });
+  renderVfsList();
+}
+
+/** 添加挂载 */
+async function addMount(vfsIndex, type) {
   const invoke = getInvoke();
   if (!invoke) return;
   try {
-    const path = await invoke('open_folder_dialog');
+    const path = type === 'dir' ? await invoke('open_folder_dialog') : await invoke('open_file_dialog');
     if (!path) return;
-    sharedDirs.push({
-      path,
-      alias: null,
-      enabled: true,
-      access_code: null,
-      permissions: { download: true, dir_download: true, preview: true },
-    });
-    renderDirList();
-  } catch (e) {
-    alert('选择目录失败: ' + String(e));
-  }
-}
-
-/** 更换目录（浏览按钮） */
-async function browseDir(index) {
-  const invoke = getInvoke();
-  if (!invoke) return;
-  try {
-    const path = await invoke('open_folder_dialog');
-    if (!path) return;
-    sharedDirs[index].path = path;
-    renderDirList();
-  } catch (e) {
-    alert('选择目录失败: ' + String(e));
-  }
-}
-
-/** 移除共享目录 */
-function removeDir(index) {
-  sharedDirs.splice(index, 1);
-  renderDirList();
-}
-
-/** 添加虚拟挂载（目录） */
-async function addVirtDir() {
-  const invoke = getInvoke();
-  if (!invoke) return;
-  try {
-    const path = await invoke('open_folder_dialog');
-    if (!path) return;
-    const name = path.replace(/^.*[/\\]/, '') || 'virt';
-    virtualMounts.push({
-      virtual_path: '/' + name,
+    const name = path.replace(/^.*[/\\]/, '') || 'mount';
+    const virtualPath = '/' + name;
+    const overlap = checkMountOverlap(virtualPath, vfsIndex, -1);
+    if (overlap && !confirm(`路径 "${virtualPath}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`)) {
+      return;
+    }
+    virtualFileSystems[vfsIndex].mounts.push({
+      virtual_path: virtualPath,
       real_path: path,
       alias: null,
       enabled: true,
       access_code: null,
       expires_at: null,
-      permissions: { download: true, dir_download: true, preview: true },
+      permissions: defaultPerms(),
     });
-    renderVirtList();
+    renderVfsList();
   } catch (e) {
-    alert('选择目录失败: ' + String(e));
+    alert(type === 'dir' ? '选择目录失败: ' + String(e) : '选择文件失败: ' + String(e));
   }
 }
 
-/** 添加虚拟挂载（文件） */
-async function addVirtFile() {
-  const invoke = getInvoke();
-  if (!invoke) return;
-  try {
-    const path = await invoke('open_file_dialog');
-    if (!path) return;
-    const name = path.replace(/^.*[/\\]/, '') || 'file';
-    virtualMounts.push({
-      virtual_path: '/' + name,
-      real_path: path,
-      alias: null,
-      enabled: true,
-      access_code: null,
-      expires_at: null,
-      permissions: { download: true, dir_download: true, preview: true },
-    });
-    renderVirtList();
-  } catch (e) {
-    alert('选择文件失败: ' + String(e));
-  }
-}
-
-/** 更换虚拟挂载的真实路径 */
-async function browseVirt(index) {
+/** 更换挂载的真实路径 */
+async function browseMount(vfsIndex, mountIndex) {
   const invoke = getInvoke();
   if (!invoke) return;
   try {
     const path = await invoke('open_folder_dialog');
     if (!path) return;
-    virtualMounts[index].real_path = path;
-    renderVirtList();
+    virtualFileSystems[vfsIndex].mounts[mountIndex].real_path = path;
+    renderVfsList();
   } catch (e) {
     alert('选择失败: ' + String(e));
   }
 }
 
-/** 移除虚拟挂载 */
-function removeVirt(index) {
-  virtualMounts.splice(index, 1);
-  renderVirtList();
+/** 移除挂载 */
+function removeMount(vfsIndex, mountIndex) {
+  virtualFileSystems[vfsIndex].mounts.splice(mountIndex, 1);
+  renderVfsList();
 }
 
 /** 启动服务 */
@@ -656,10 +510,9 @@ async function openShareUrl() {
   }
 }
 
-/** 索引构建防抖定时器（界面后台/最小化/托盘时触发） */
+/** 索引构建防抖 */
 let indexBuildTimer = null;
 
-/** 当界面变为隐藏时，防抖 2 秒后构建索引 */
 function scheduleIndexBuild() {
   if (indexBuildTimer) clearTimeout(indexBuildTimer);
   indexBuildTimer = setTimeout(async () => {
@@ -674,7 +527,6 @@ function scheduleIndexBuild() {
   }, 2000);
 }
 
-/** 取消待执行的索引构建 */
 function cancelIndexBuild() {
   if (indexBuildTimer) {
     clearTimeout(indexBuildTimer);
@@ -687,7 +539,6 @@ document.addEventListener('DOMContentLoaded', () => {
   loadConfig();
   refreshStatus();
 
-  // 界面后台/最小化/托盘时，防抖后构建索引
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       scheduleIndexBuild();
@@ -702,9 +553,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-stop').addEventListener('click', stopServer);
   document.getElementById('btn-copy')?.addEventListener('click', copyShareUrl);
   document.getElementById('btn-open')?.addEventListener('click', openShareUrl);
-  document.getElementById('btn-add-dir')?.addEventListener('click', addSharedDir);
-  document.getElementById('btn-add-virt-dir')?.addEventListener('click', addVirtDir);
-  document.getElementById('btn-add-virt-file')?.addEventListener('click', addVirtFile);
+  document.getElementById('btn-add-vfs').addEventListener('click', addVfs);
   document.getElementById('btn-clear-cache')?.addEventListener('click', async () => {
     const invoke = getInvoke();
     if (!invoke) return;

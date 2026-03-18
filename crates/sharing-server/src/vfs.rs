@@ -1,0 +1,275 @@
+//! 虚拟文件系统路径解析
+//!
+//! 实现 list_dir、resolve_path、collect_protected_mounts 等核心逻辑，
+//! 支持多挂载合并、最长前缀匹配、访问码校验链。
+
+use std::path::PathBuf;
+
+use sharing_core::{Config, DirPermissions, Mount, VirtualFileSystem};
+
+/// 目录列表条目
+#[derive(Debug, Clone)]
+pub struct ListEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: Option<u64>,
+    pub modified: Option<String>,
+}
+
+/// 规范化虚拟路径：确保以 / 开头，移除多余斜杠
+fn normalize_virtual_path(path: &str) -> String {
+    let s = path.trim().trim_start_matches('/');
+    if s.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", s.split('/').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/"))
+    }
+}
+
+/// 检查挂载是否已过期（expires_at 为 ISO 8601 字符串）
+pub fn mount_expired(expires_at: Option<&String>) -> bool {
+    let Some(s) = expires_at else {
+        return false;
+    };
+    chrono::DateTime::parse_from_rfc3339(s)
+        .map(|dt| dt.with_timezone(&chrono::Utc) < chrono::Utc::now())
+        .unwrap_or(false)
+}
+
+/// 获取启用的挂载（过滤已过期、未启用的）
+fn active_mounts(vfs: &VirtualFileSystem) -> Vec<&Mount> {
+    vfs.mounts
+        .iter()
+        .filter(|m| m.enabled && !mount_expired(m.expires_at.as_ref()))
+        .collect()
+}
+
+/// 按虚拟路径排序的启用的挂载（用于最长前缀匹配）
+fn active_mounts_sorted(vfs: &VirtualFileSystem) -> Vec<&Mount> {
+    let mut m: Vec<_> = active_mounts(vfs);
+    m.sort_by(|a, b| b.virtual_path.len().cmp(&a.virtual_path.len()));
+    m
+}
+
+/// 根据 root 获取 VFS
+pub fn get_vfs<'a>(config: &'a Config, root: &str) -> Option<&'a VirtualFileSystem> {
+    config
+        .virtual_file_systems
+        .iter()
+        .find(|v| v.id == root)
+}
+
+/// 目录列表：合并精确挂载的实体内容与子挂载的虚拟子目录
+pub fn list_dir(
+    config: &Config,
+    root: &str,
+    path: &str,
+    allow_hidden: bool,
+) -> Option<Vec<ListEntry>> {
+    let vfs = get_vfs(config, root)?;
+    let path_norm = normalize_virtual_path(path);
+    let path_prefix = if path_norm == "/" {
+        "/".to_string()
+    } else {
+        format!("{}/", path_norm.trim_end_matches('/'))
+    };
+
+    let mut names = std::collections::HashSet::new();
+    let mut entries = Vec::new();
+
+    // 1. 精确挂载：virtual_path == path，读取 real_path 下的内容
+    for mount in active_mounts(vfs) {
+        let mp = normalize_virtual_path(&mount.virtual_path);
+        if mp != path_norm {
+            continue;
+        }
+        if !mount.real_path.is_dir() {
+            continue;
+        }
+        if let Ok(rd) = std::fs::read_dir(&mount.real_path) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if !allow_hidden && name.starts_with('.') {
+                    continue;
+                }
+                if names.contains(&name) {
+                    continue;
+                }
+                names.insert(name.clone());
+                let meta = e.metadata().ok();
+                let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+                let size = meta.as_ref().and_then(|m| if m.is_file() { Some(m.len()) } else { None });
+                let modified = meta
+                    .and_then(|m| m.modified().ok())
+                    .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
+                let entry_path = if path_norm == "/" {
+                    format!("/{}", name)
+                } else {
+                    format!("{}/{}", path_norm, name)
+                };
+                entries.push(ListEntry {
+                    name,
+                    path: entry_path,
+                    is_dir,
+                    size,
+                    modified,
+                });
+            }
+        }
+    }
+
+    // 2. 子挂载：virtual_path 以 path/ 开头，取下一段作为虚拟子目录名
+    for mount in active_mounts(vfs) {
+        let mp = normalize_virtual_path(&mount.virtual_path);
+        if mp == "/" || mp == path_norm {
+            continue;
+        }
+        let rest = mp.strip_prefix(&path_prefix)?;
+        let next_seg = rest.split('/').next()?;
+        if next_seg.is_empty() {
+            continue;
+        }
+        if names.contains(next_seg) {
+            continue;
+        }
+        names.insert(next_seg.to_string());
+        let entry_path = if path_norm == "/" {
+            format!("/{}", next_seg)
+        } else {
+            format!("{}/{}", path_norm, next_seg)
+        };
+        entries.push(ListEntry {
+            name: next_seg.to_string(),
+            path: entry_path,
+            is_dir: true,
+            size: None,
+            modified: None,
+        });
+    }
+
+    entries.sort_by(|a, b| {
+        match (a.is_dir, b.is_dir) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        }
+    });
+
+    Some(entries)
+}
+
+/// 路径解析结果
+#[derive(Debug)]
+pub struct ResolveResult {
+    /// 真实文件系统路径
+    pub real_path: PathBuf,
+    /// 是否为目录
+    pub is_dir: bool,
+    /// 该路径对应的权限配置（来自匹配的挂载）
+    pub permissions: DirPermissions,
+    /// 匹配到的挂载的虚拟路径（用于 access_code 校验）
+    pub mount_virtual_path: String,
+}
+
+/// 解析虚拟路径到真实路径
+/// 采用最长前缀匹配：在 VFS 的挂载中找 virtual_path 为该路径前缀的最长挂载
+pub fn resolve_path(config: &Config, root: &str, path: &str) -> Option<ResolveResult> {
+    let vfs = get_vfs(config, root)?;
+    let path_norm = normalize_virtual_path(path);
+
+    for mount in active_mounts_sorted(vfs) {
+        let mp = normalize_virtual_path(&mount.virtual_path);
+        // 根挂载 "/" 匹配任意路径
+        let prefix_match = if mp == "/" {
+            true
+        } else if path_norm == mp {
+            true
+        } else if path_norm.starts_with(&format!("{}/", mp.trim_end_matches('/'))) {
+            true
+        } else {
+            false
+        };
+
+        if prefix_match {
+            let remainder = if mp == "/" {
+                path_norm.trim_start_matches('/').to_string()
+            } else {
+                path_norm
+                    .strip_prefix(mp.trim_end_matches('/'))
+                    .map(|s| s.trim_start_matches('/').to_string())
+                    .unwrap_or_default()
+            };
+
+            let real_path = if remainder.is_empty() {
+                mount.real_path.clone()
+            } else {
+                let rel = remainder.replace('/', std::path::MAIN_SEPARATOR_STR);
+                mount.real_path.join(rel)
+            };
+
+            let is_dir = real_path.is_dir();
+            return Some(ResolveResult {
+                real_path,
+                is_dir,
+                permissions: mount.permissions.clone(),
+                mount_virtual_path: mp,
+            });
+        }
+    }
+    None
+}
+
+/// 路径上需要校验访问码的挂载信息（按从根到叶的顺序）
+#[derive(Debug, Clone)]
+pub struct ProtectedMount {
+    /// 挂载的虚拟路径
+    pub virtual_path: String,
+    /// 是否需要访问码（即该挂载配置了 access_code）
+    pub needs_code: bool,
+}
+
+/// 收集路径祖先链上需校验的挂载（按路径上挂载出现顺序，从根到叶）
+/// 返回需要 access_code 的挂载的 virtual_path 列表，顺序与路径一致
+pub fn collect_protected_mounts(
+    config: &Config,
+    root: &str,
+    path: &str,
+) -> Option<Vec<ProtectedMount>> {
+    collect_protected_mount_paths(config, root, path).map(|paths| {
+        paths
+            .into_iter()
+            .map(|p| ProtectedMount {
+                virtual_path: p,
+                needs_code: true,
+            })
+            .collect()
+    })
+}
+
+/// 收集路径上所有带 access_code 的挂载的 virtual_path，按从根到叶顺序
+/// 挂载的 virtual_path 是请求路径的前缀时，该挂载需校验；按路径长度升序即从根到叶
+pub fn collect_protected_mount_paths(config: &Config, root: &str, path: &str) -> Option<Vec<String>> {
+    let vfs = get_vfs(config, root)?;
+    let path_norm = normalize_virtual_path(path);
+
+    let mut relevant: Vec<(usize, String)> = active_mounts(vfs)
+        .into_iter()
+        .filter(|m| m.access_code.is_some())
+        .filter_map(|m| {
+            let mp = normalize_virtual_path(&m.virtual_path);
+            let path_in_mount = mp == "/"
+                || path_norm == mp
+                || path_norm.starts_with(&format!("{}/", mp.trim_end_matches('/')));
+            if path_in_mount {
+                Some((mp.len(), mp))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    relevant.sort_by_key(|(len, _)| *len);
+    let result: Vec<String> = relevant.into_iter().map(|(_, p)| p).collect();
+    Some(result)
+}

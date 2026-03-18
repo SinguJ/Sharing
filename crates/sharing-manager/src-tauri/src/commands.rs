@@ -35,8 +35,8 @@ pub async fn start_server() -> Result<String, String> {
 
     let config = Config::load().map_err(|e| e.to_string())?;
 
-    if config.shared_dirs.is_empty() && config.virtual_mounts.is_empty() {
-        return Err("请先添加至少一个共享目录或虚拟挂载".to_string());
+    if config.virtual_file_systems.is_empty() {
+        return Err("请先添加至少一个虚拟文件系统".to_string());
     }
 
     let addr = format!("{}:{}", config.server.host, config.server.port);
