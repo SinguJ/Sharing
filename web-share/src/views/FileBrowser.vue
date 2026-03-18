@@ -69,15 +69,22 @@
       </div>
     </div>
 
+    <!-- 多目录选择：卡片式布局，带文件夹图标 -->
     <div v-if="roots.length > 1 && !currentRoot" class="root-selector">
-      <p>选择共享目录：</p>
-      <ul>
-        <li v-for="r in roots" :key="r.id">
-          <a href="#" @click.prevent="selectRoot(r.id)">{{
-            r.alias || '目录 ' + r.id
-          }}</a>
-        </li>
-      </ul>
+      <h2 class="root-selector-title">选择共享目录</h2>
+      <p class="root-selector-desc">请选择一个目录开始浏览</p>
+      <div class="root-cards">
+        <button
+          v-for="r in roots"
+          :key="r.id"
+          type="button"
+          class="root-card"
+          @click="selectRoot(r.id)"
+        >
+          <i class="pi pi-folder root-card-icon" />
+          <span class="root-card-name">{{ r.alias || '目录 ' + r.id }}</span>
+        </button>
+      </div>
     </div>
 
     <div v-else class="content">
@@ -88,10 +95,16 @@
         {{ error }}
       </div>
       <div v-else class="file-list">
+        <!-- 空目录提示 -->
+        <div v-if="entries.length === 0" class="empty-state">
+          <i class="pi pi-inbox empty-state-icon" />
+          <p>此目录为空</p>
+        </div>
         <div
           v-for="entry in entries"
           :key="entry.path"
           class="file-item"
+          :class="{ 'file-item-dir': entry.is_dir }"
           @click="entry.is_dir ? navigate(entry.path) : null"
         >
           <div class="file-item-main">
@@ -302,9 +315,16 @@ function submitAccessCode() {
   }
 }
 
+/**
+ * 选择共享根目录
+ * 1. 更新当前根目录状态
+ * 2. 将 root 写入 URL 查询参数，便于刷新后保持选择
+ * 3. 显式调用 loadList 确保立即加载目录内容（不依赖 watch 时机）
+ */
 function selectRoot(id: string) {
   currentRoot.value = id
-  router.replace('/')
+  router.replace({ path: '/', query: { root: id } })
+  loadList()
 }
 
 function navigate(path: string) {
@@ -482,20 +502,54 @@ onMounted(async () => {
   gap: 0.25rem;
 }
 
-.root-selector ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+/* 多目录选择 - 卡片式布局 */
+.root-selector {
+  padding: 3rem 2rem;
+  text-align: center;
 }
-.root-selector li {
-  padding: 0.5rem 0;
+.root-selector-title {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--p-text-color);
+  margin: 0 0 0.5rem;
 }
-.root-selector a {
+.root-selector-desc {
+  color: var(--p-text-muted-color);
+  margin: 0 0 2rem;
+  font-size: 0.95rem;
+}
+.root-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+}
+.root-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 2rem;
+  min-width: 140px;
+  background: var(--p-surface-100);
+  border: 1px solid var(--p-surface-border);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.root-card:hover {
+  background: var(--p-surface-hover);
+  border-color: var(--p-primary-color);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+.root-card-icon {
+  font-size: 2.5rem;
   color: var(--p-primary-color);
-  text-decoration: none;
 }
-.root-selector a:hover {
-  text-decoration: underline;
+.root-card-name {
+  font-weight: 500;
+  color: var(--p-text-color);
 }
 
 .content {

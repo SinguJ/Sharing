@@ -1,0 +1,29 @@
+/**
+ * Sharing 共享页 - 基础样式
+ * 提供全屏布局、背景与 #app 容器样式
+ */
+
+/* 共享页专用：全高度、柔和背景渐变 */
+body.share-page,
+html:has(#app.share-app) body {
+  margin: 0;
+  min-height: 100vh;
+  background: linear-gradient(135deg, #f8f9fc 0%, #eef1f7 50%, #f5f3ff 100%);
+}
+
+@media (prefers-color-scheme: dark) {
+  body.share-page,
+  html:has(#app.share-app) body {
+    background: linear-gradient(135deg, #1a1b23 0%, #16171d 50%, #1e1a2e 100%);
+  }
+}
+
+/* #app 作为共享页容器时：去除固定宽度、居中，自适应 */
+#app.share-app {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  min-height: 100vh;
+  padding: 0;
+  text-align: left;
+}
