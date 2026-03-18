@@ -187,7 +187,76 @@ function normalizePath(p) {
   return s.startsWith('/') ? s : '/' + s;
 }
 
-/** 渲染主界面 VFS 占位区域（待 task 6 实现树形展示） */
+/** 将扁平挂载列表转换为树形结构 */
+function mountsToTree(mounts) {
+  const root = { type: 'root', id: '', name: '/', children: [], path: '/' };
+  if (!mounts || mounts.length === 0) return root;
+
+  const pathToNode = new Map();
+  pathToNode.set('/', root);
+
+  for (const m of mounts) {
+    if (!m.enabled) continue;
+    const pathNorm = (m.virtual_path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+    const segments = pathNorm === '/' ? [] : pathNorm.slice(1).split('/');
+    let parentPath = '/';
+    let parent = root;
+
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      const fullPath = parentPath === '/' ? '/' + seg : parentPath + '/' + seg;
+      let node = pathToNode.get(fullPath);
+
+      if (!node) {
+        const isLast = i === segments.length - 1;
+        if (isLast) {
+          const looksLikeFile = /\.\w{1,6}$/.test(seg);
+          node = {
+            type: looksLikeFile ? 'file' : 'dir',
+            id: seg,
+            name: m.name || seg,
+            path: fullPath,
+            realPath: m.real_path,
+            accessCode: m.access_code || null,
+            expiresAt: m.expires_at || null,
+            children: [],
+          };
+        } else {
+          node = { type: 'vdir', id: seg, name: seg, path: fullPath, children: [] };
+        }
+        pathToNode.set(fullPath, node);
+        parent.children.push(node);
+      }
+      parent = node;
+      parentPath = fullPath;
+    }
+  }
+  return root;
+}
+
+/** 递归渲染树节点为 HTML */
+function renderTreeNode(node, depth = 0) {
+  const indent = '  '.repeat(depth);
+  const icon = node.type === 'dir' ? '📁' : node.type === 'file' ? '📄' : '📂';
+  const label = node.name || node.id || node.path;
+  let html = '';
+
+  if (node.type !== 'root') {
+    const hasAccessCode = node.accessCode ? ' <span class="tree-access-icon" title="访问码: ' + escapeHtml(node.accessCode) + '">🔒</span>' : '';
+    const realPathTip = node.realPath ? ' title="' + escapeHtml(String(node.realPath)) + '"' : '';
+    html += '<div class="tree-node" data-path="' + escapeHtml(node.path) + '"' + realPathTip + '>' + indent + icon + ' ' + escapeHtml(label) + hasAccessCode + '</div>';
+  }
+
+  if (node.children && node.children.length > 0) {
+    node.children.sort((a, b) => (a.id || '').localeCompare(b.id || ''));
+    for (const c of node.children) {
+      html += renderTreeNode(c, depth + 1);
+    }
+  }
+  return html;
+}
+
+/** 渲染主界面 VFS 树（Tab + 树形展示） */
 function renderMainVfsPlaceholder() {
   const el = document.getElementById('main-vfs-area');
   if (!el) return;
@@ -195,10 +264,33 @@ function renderMainVfsPlaceholder() {
     el.innerHTML = '<p class="hint">暂无虚拟文件系统，请前往设置中添加。</p>';
     return;
   }
-  el.innerHTML =
-    '<p class="hint">共 ' +
-    virtualFileSystems.length +
-    ' 个虚拟文件系统，详见设置中的树形配置。</p>';
+
+  const activeTab = parseInt(el.dataset.activeTab || '0', 10);
+  const vfsIndex = Math.min(activeTab, virtualFileSystems.length - 1);
+  const vfs = virtualFileSystems[vfsIndex];
+
+  let html = '<div class="vfs-tabs">';
+  virtualFileSystems.forEach((v, i) => {
+    const vfsId = v.id || `v:${i}`;
+    html += '<button type="button" class="vfs-tab' + (i === vfsIndex ? ' active' : '') + '" data-vfs-index="' + i + '">' + escapeHtml(v.name || vfsId) + '</button>';
+  });
+  html += '</div>';
+
+  const tree = mountsToTree(vfs.mounts || []);
+  html += '<div class="vfs-tree">' + renderTreeNode(tree) + '</div>';
+  if (tree.children.length === 0) {
+    html += '<p class="hint">该 VFS 暂无挂载，请前往设置中添加。</p>';
+  }
+
+  el.innerHTML = html;
+  el.dataset.activeTab = String(vfsIndex);
+
+  el.querySelectorAll('.vfs-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      el.dataset.activeTab = btn.dataset.vfsIndex;
+      renderMainVfsPlaceholder();
+    });
+  });
 }
 
 /** 渲染 VFS 列表（设置页表格） */

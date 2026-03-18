@@ -455,3 +455,41 @@ button.primary:hover:not(:disabled) {
   margin-bottom: 0.5rem;
   min-height: 40px;
 }
+
+/* 主界面 VFS Tab 与树 */
+.vfs-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+.vfs-tab {
+  padding: 0.5rem 1rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.vfs-tab:hover {
+  background: #f0f0f0;
+}
+.vfs-tab.active {
+  background: #e8f4fc;
+  border-color: #0078d4;
+  color: #0078d4;
+}
+.vfs-tree {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.tree-node {
+  padding: 0.2rem 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-access-icon {
+  margin-left: 0.25rem;
+  font-size: 0.85em;
+}
