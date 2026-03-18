@@ -3,7 +3,7 @@
 //! 客户端传输加密密文，密文与请求路径绑定；支持 nonce 防重放、多级顺序校验。
 
 use axum::{
-    http::{header, HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use std::collections::{HashMap, HashSet};
@@ -83,7 +83,7 @@ fn decrypt_and_verify(
         return None;
     }
 
-    for (access_code, mount_path) in possible_codes {
+    for (access_code, _mount_path) in possible_codes {
         let key = derive_key(access_code);
         let cipher = Aes256Gcm::new_from_slice(&key).ok()?;
         let nonce_bytes: Vec<u8> = nonce_str.as_bytes().iter().take(12).copied().collect();
@@ -113,6 +113,7 @@ fn decrypt_and_verify(
 }
 
 /// 解析 X-Access-Code Header：格式为 "密文1@nonce1,密文2@nonce2,..."
+/// 严格拒绝：含空位（如 ,, 或 leading/trailing comma）、无效格式
 fn parse_access_header(header_value: Option<&axum::http::HeaderValue>) -> Vec<(String, String)> {
     let s = match header_value.and_then(|v| v.to_str().ok()) {
         Some(x) => x.trim(),
@@ -121,18 +122,27 @@ fn parse_access_header(header_value: Option<&axum::http::HeaderValue>) -> Vec<(S
     if s.is_empty() {
         return vec![];
     }
+    // 拒绝 leading/trailing comma（会产生空段）
+    if s.starts_with(',') || s.ends_with(',') {
+        return vec![];
+    }
     let mut result = Vec::new();
     for part in s.split(',') {
         let part = part.trim();
+        // 拒绝空位（方案：含空位均无效）
         if part.is_empty() {
-            continue;
+            return vec![];
         }
         if let Some((ct, nc)) = part.split_once('@') {
             let ct = ct.trim();
             let nc = nc.trim();
             if !ct.is_empty() && nc.len() == 16 && nc.chars().all(|c| c.is_ascii_alphanumeric()) {
                 result.push((ct.to_string(), nc.to_string()));
+            } else {
+                return vec![];
             }
+        } else {
+            return vec![];
         }
     }
     result
@@ -183,6 +193,22 @@ fn forbidden_response() -> Response {
         .into_response()
 }
 
+/// 构建路径所需的 (access_code, mount_path) 列表
+/// 挂载级优先；VFS 级仅当根 "/" 无挂载级访问码时补充
+fn get_required_codes(config: &Config, root: &str, path: &str) -> Vec<(String, String)> {
+    let vfs = match get_vfs(config, root) {
+        Some(v) => v,
+        None => return vec![],
+    };
+    let mut r = get_protected_mount_codes(config, root, path);
+    if let Some(ref c) = vfs.access_code {
+        if !r.iter().any(|(_, p)| p == "/") {
+            r.insert(0, (c.clone(), "/".to_string()));
+        }
+    }
+    r
+}
+
 /// 校验单路径访问（使用 X-Access-Code Header 的加密凭证）
 /// 若路径无需访问码则 Ok(())；若需要但未提供或校验失败则 Err(Response)
 pub fn verify_access_encrypted(
@@ -191,18 +217,8 @@ pub fn verify_access_encrypted(
     path: &str,
     headers: &HeaderMap,
 ) -> Result<(), Response> {
-    let vfs = match get_vfs(config, root) {
-        Some(v) => v,
-        None => return Ok(()),
-    };
-
     let path_norm = normalize_path(path);
-
-    let required = if let Some(ref c) = vfs.access_code {
-        vec![(c.clone(), "/".to_string())]
-    } else {
-        get_protected_mount_codes(config, root, path)
-    };
+    let required = get_required_codes(config, root, path);
 
     if required.is_empty() {
         return Ok(());
@@ -241,19 +257,11 @@ pub fn verify_access_patch(
     to_path: &str,
     headers: &HeaderMap,
 ) -> Result<(), Response> {
-    let required_from = if get_vfs(config, root).is_none() {
+    if get_vfs(config, root).is_none() {
         return Ok(());
-    } else {
-        let vfs = get_vfs(config, root).unwrap();
-        let mut r = Vec::new();
-        if let Some(ref c) = vfs.access_code {
-            r.push((c.clone(), "/".to_string()));
-        }
-        r.extend(get_protected_mount_codes(config, root, from_path));
-        r
-    };
-
-    let required_to = get_protected_mount_codes(config, root, to_path);
+    }
+    let required_from = get_required_codes(config, root, from_path);
+    let required_to = get_required_codes(config, root, to_path);
 
     let from_norm = normalize_path(from_path);
     let to_norm = normalize_path(to_path);
@@ -276,10 +284,6 @@ pub fn verify_access_patch(
         if NONCE_CACHE.check_and_insert(nc).is_err() {
             return Err(forbidden_response());
         }
-        let possible = required_from
-            .iter()
-            .map(|(a, m)| (a.clone(), m.clone()))
-            .collect::<Vec<_>>();
         let idx = tokens_from.iter().position(|(_, n)| n == nc).unwrap_or(0);
         let single = vec![required_from[idx].clone()];
         if decrypt_and_verify(ct, nc, &from_norm, &single).is_none() {

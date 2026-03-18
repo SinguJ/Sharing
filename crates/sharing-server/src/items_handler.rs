@@ -88,10 +88,18 @@ pub async fn get_items(
                 })
             })
             .collect();
+        // 目录 name：取 path 最后一段，根目录为 "/" 时 name 为空字符串（方案约定）
+        let dir_name = path
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_string();
         return (
             StatusCode::OK,
             axum::Json(serde_json::json!({
                 "type": "directory",
+                "name": dir_name,
                 "path": path,
                 "children": dir_entries,
             })),
@@ -235,6 +243,10 @@ pub async fn post_items(
         .to_lowercase();
 
     if content_type.contains("application/json") {
+        let overwrite = query
+            .get("overwrite")
+            .map(|s| s == "true" || s == "1")
+            .unwrap_or(false);
         let (_, req_body) = request.into_parts();
         const MAX_JSON: usize = 1024 * 1024; // 1MB
         let bytes = match body::to_bytes(req_body, MAX_JSON).await {
@@ -245,7 +257,7 @@ pub async fn post_items(
             Ok(b) => b,
             Err(_) => return json_err(StatusCode::BAD_REQUEST, "无效的 JSON"),
         };
-        return post_items_json_impl(state, root, headers, path, body).await;
+        return post_items_json_impl(state, root, headers, path, body, overwrite).await;
     }
 
     if content_type.contains("multipart/form-data") {
@@ -403,6 +415,7 @@ async fn post_items_json_impl(
     headers: HeaderMap,
     path: String,
     body: PostJsonBody,
+    overwrite: bool,
 ) -> Response {
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
         return resp;
@@ -431,8 +444,15 @@ async fn post_items_json_impl(
             }
             let name = src_real.file_name().and_then(|n| n.to_str()).unwrap_or("copy");
             let dest = target_dir.join(name);
+            if dest.exists() && !overwrite {
+                return json_err(StatusCode::CONFLICT, "目标已存在，请使用 overwrite=true 覆盖");
+            }
             if dest.exists() {
-                return json_err(StatusCode::CONFLICT, "目标已存在，请使用 overwrite=true");
+                let _ = if dest.is_dir() {
+                    std::fs::remove_dir_all(&dest)
+                } else {
+                    std::fs::remove_file(&dest)
+                };
             }
             if src_real.is_dir() {
                 if let Err(e) = copy_dir_recursive(&src_real, &dest) {
