@@ -33,7 +33,7 @@ pub async fn search(
     Query(query): Query<SearchQuery>,
 ) -> Response {
     if let Err(resp) = check_access_code(&state, &query.root, "/", &headers, query.code.as_ref()) {
-        return resp;
+        return *resp;
     }
     if get_vfs(&state.config, &query.root).is_none() {
         return (

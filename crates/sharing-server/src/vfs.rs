@@ -182,15 +182,9 @@ pub fn resolve_path(config: &Config, root: &str, path: &str) -> Option<ResolveRe
     for mount in active_mounts_sorted(vfs) {
         let mp = normalize_virtual_path(&mount.virtual_path);
         // 根挂载 "/" 匹配任意路径
-        let prefix_match = if mp == "/" {
-            true
-        } else if path_norm == mp {
-            true
-        } else if path_norm.starts_with(&format!("{}/", mp.trim_end_matches('/'))) {
-            true
-        } else {
-            false
-        };
+        let prefix_match = mp == "/"
+            || path_norm == mp
+            || path_norm.starts_with(&format!("{}/", mp.trim_end_matches('/')));
 
         if prefix_match {
             let remainder = if mp == "/" {
@@ -261,14 +255,10 @@ pub fn collect_protected_mount_paths(config: &Config, root: &str, path: &str) ->
         .filter(|m| m.access_code.is_some())
         .filter_map(|m| {
             let mp = normalize_virtual_path(&m.virtual_path);
-            let path_in_mount = mp == "/"
+            (mp == "/"
                 || path_norm == mp
-                || path_norm.starts_with(&format!("{}/", mp.trim_end_matches('/')));
-            if path_in_mount {
-                Some((mp.len(), mp))
-            } else {
-                None
-            }
+                || path_norm.starts_with(&format!("{}/", mp.trim_end_matches('/'))))
+                .then_some((mp.len(), mp))
         })
         .collect();
 

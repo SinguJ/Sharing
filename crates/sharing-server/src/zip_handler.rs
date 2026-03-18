@@ -124,7 +124,7 @@ pub async fn serve_zip(
         &headers,
         query.code.as_ref(),
     ) {
-        return resp;
+        return *resp;
     }
     let (full_path, perms) = match resolve_root_path(&state, &query.root, &query.path) {
         Some(p) => p,

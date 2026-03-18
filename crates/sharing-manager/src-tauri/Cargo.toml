@@ -6,6 +6,7 @@ name = "sharing-manager"
 version = "0.1.0"
 edition = "2021"
 description = "Sharing 管理端 - 系统托盘与配置界面"
+license = "MIT"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

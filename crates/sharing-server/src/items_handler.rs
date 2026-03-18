@@ -9,7 +9,6 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use mime_guess;
 use serde::Deserialize;
 use std::path::Path as StdPath;
 
@@ -70,7 +69,7 @@ pub async fn get_items(
 ) -> Response {
     let path = normalize_path(&query.path.unwrap_or_default());
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
-        return resp;
+        return *resp;
     }
 
     let allow_hidden = state.config.server.allow_hidden;
@@ -145,7 +144,7 @@ pub async fn head_items(
 ) -> Response {
     let path = normalize_path(&query.path.unwrap_or_default());
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
-        return resp;
+        return *resp;
     }
 
     if let Some(r) = resolve_path(&state.config, &root, &path) {
@@ -190,7 +189,7 @@ fn check_upload_ext(
 
 async fn extract_multipart_string(mp: &mut Multipart, name: &str) -> Option<String> {
     while let Ok(Some(field)) = mp.next_field().await {
-        if field.name().as_deref() == Some(name) {
+        if field.name() == Some(name) {
             if let Ok(t) = field.text().await {
                 return Some(t);
             }
@@ -217,7 +216,7 @@ async fn extract_multipart_file(
     name: &str,
 ) -> (Option<Vec<u8>>, Option<String>) {
     while let Ok(Some(field)) = mp.next_field().await {
-        if field.name().as_deref() == Some(name) {
+        if field.name() == Some(name) {
             let filename = field.file_name().map(String::from);
             if let Ok(data) = field.bytes().await {
                 return (Some(data.to_vec()), filename);
@@ -235,7 +234,7 @@ pub async fn post_items(
     Query(query): Query<std::collections::HashMap<String, String>>,
     request: Request,
 ) -> Response {
-    let path = normalize_path(&query.get("path").map(|s| s.as_str()).unwrap_or(""));
+    let path = normalize_path(query.get("path").map(|s| s.as_str()).unwrap_or(""));
     let content_type = headers
         .get("content-type")
         .and_then(|v| v.to_str().ok())
@@ -282,7 +281,7 @@ async fn post_items_multipart_impl(
     mut multipart: Multipart,
 ) -> Response {
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
-        return resp;
+        return *resp;
     }
 
     let overwrite = query
@@ -418,7 +417,7 @@ async fn post_items_json_impl(
     overwrite: bool,
 ) -> Response {
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
-        return resp;
+        return *resp;
     }
 
     let (target_dir, perms) = match resolve_root_path(&state, &root, &path) {
@@ -458,10 +457,8 @@ async fn post_items_json_impl(
                 if let Err(e) = copy_dir_recursive(&src_real, &dest) {
                     return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("复制失败: {}", e));
                 }
-            } else {
-                if let Err(e) = std::fs::copy(&src_real, &dest) {
-                    return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("复制失败: {}", e));
-                }
+            } else if let Err(e) = std::fs::copy(&src_real, &dest) {
+                return json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("复制失败: {}", e));
             }
         }
         PostJsonBody::Mkdir { folder_name } => {
@@ -522,7 +519,7 @@ fn copy_dir_recursive(src: &StdPath, dest: &StdPath) -> std::io::Result<()> {
         if ty.is_dir() {
             copy_dir_recursive(&e.path(), &dst)?;
         } else {
-            std::fs::copy(&e.path(), &dst)?;
+            std::fs::copy(e.path(), &dst)?;
         }
     }
     Ok(())
@@ -549,12 +546,10 @@ pub async fn patch_items(
             &to_norm,
             &headers,
         ) {
-            return resp;
+            return *resp;
         }
-    } else {
-        if let Err(resp) = check_access_code(&state, &root, &from_norm, &headers, None) {
-            return resp;
-        }
+    } else if let Err(resp) = check_access_code(&state, &root, &from_norm, &headers, None) {
+        return *resp;
     }
 
     let (full_path, perms) = match resolve_root_path(&state, &root, &from_norm) {
@@ -611,7 +606,7 @@ pub async fn delete_items(
 ) -> Response {
     let path = normalize_path(&query.path.unwrap_or_default());
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
-        return resp;
+        return *resp;
     }
 
     let (full_path, perms) = match resolve_root_path(&state, &root, &path) {
@@ -650,7 +645,7 @@ pub async fn get_items_content(
 ) -> Response {
     let path = normalize_path(&query.path.unwrap_or_default());
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
-        return resp;
+        return *resp;
     }
 
     let (full_path, perms) = match resolve_root_path(&state, &root, &path) {
@@ -712,7 +707,7 @@ pub async fn get_items_preview(
 ) -> Response {
     let path = normalize_path(&query.path.unwrap_or_default());
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
-        return resp;
+        return *resp;
     }
 
     let (full_path, perms) = match resolve_root_path(&state, &root, &path) {

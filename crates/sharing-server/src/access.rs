@@ -210,13 +210,13 @@ fn get_required_codes(config: &Config, root: &str, path: &str) -> Vec<(String, S
 }
 
 /// 校验单路径访问（使用 X-Access-Code Header 的加密凭证）
-/// 若路径无需访问码则 Ok(())；若需要但未提供或校验失败则 Err(Response)
+/// 若路径无需访问码则 Ok(())；若需要但未提供或校验失败则 Err(Box<Response>)
 pub fn verify_access_encrypted(
     config: &Config,
     root: &str,
     path: &str,
     headers: &HeaderMap,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     let path_norm = normalize_path(path);
     let required = get_required_codes(config, root, path);
 
@@ -228,21 +228,21 @@ pub fn verify_access_encrypted(
     let tokens = parse_access_header(header_value);
 
     if tokens.len() != required.len() {
-        return Err(forbidden_response());
+        return Err(Box::new(forbidden_response()));
     }
 
     let mut nonces = HashSet::new();
     for (i, (ct, nc)) in tokens.iter().enumerate() {
         if nonces.contains(nc) {
-            return Err(forbidden_response());
+            return Err(Box::new(forbidden_response()));
         }
         nonces.insert(nc.clone());
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(forbidden_response());
+            return Err(Box::new(forbidden_response()));
         }
         let possible = vec![required[i].clone()];
         if decrypt_and_verify(ct, nc, &path_norm, &possible).is_none() {
-            return Err(forbidden_response());
+            return Err(Box::new(forbidden_response()));
         }
     }
 
@@ -256,7 +256,7 @@ pub fn verify_access_patch(
     from_path: &str,
     to_path: &str,
     headers: &HeaderMap,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     if get_vfs(config, root).is_none() {
         return Ok(());
     }
@@ -273,34 +273,34 @@ pub fn verify_access_patch(
     let tokens_to = parse_access_header(header_to);
 
     if tokens_from.len() != required_from.len() || tokens_to.len() != required_to.len() {
-        return Err(forbidden_response());
+        return Err(Box::new(forbidden_response()));
     }
 
     let mut all_nonces = HashSet::new();
     for (ct, nc) in &tokens_from {
         if !all_nonces.insert(nc.clone()) {
-            return Err(forbidden_response());
+            return Err(Box::new(forbidden_response()));
         }
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(forbidden_response());
+            return Err(Box::new(forbidden_response()));
         }
         let idx = tokens_from.iter().position(|(_, n)| n == nc).unwrap_or(0);
         let single = vec![required_from[idx].clone()];
         if decrypt_and_verify(ct, nc, &from_norm, &single).is_none() {
-            return Err(forbidden_response());
+            return Err(Box::new(forbidden_response()));
         }
     }
     for (ct, nc) in &tokens_to {
         if !all_nonces.insert(nc.clone()) {
-            return Err(forbidden_response());
+            return Err(Box::new(forbidden_response()));
         }
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(forbidden_response());
+            return Err(Box::new(forbidden_response()));
         }
         let idx = tokens_to.iter().position(|(_, n)| n == nc).unwrap_or(0);
         let single = vec![required_to[idx].clone()];
         if decrypt_and_verify(ct, nc, &to_norm, &single).is_none() {
-            return Err(forbidden_response());
+            return Err(Box::new(forbidden_response()));
         }
     }
 

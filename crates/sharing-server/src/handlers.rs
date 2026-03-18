@@ -40,7 +40,7 @@ pub async fn get_protected_mounts(
     let path = query
         .path
         .as_deref()
-        .map(|p| normalize_mount_path(p))
+        .map(normalize_mount_path)
         .unwrap_or_else(|| "/".to_string());
     let mut protected = vfs::collect_protected_mount_paths(&state.config, &root, &path)
         .unwrap_or_default();
@@ -124,12 +124,9 @@ pub fn check_access_code(
     path: &str,
     headers: &HeaderMap,
     query_code: Option<&String>,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     if headers.get("X-Access-Code").is_some() {
-        if let Err(resp) = crate::access::verify_access_encrypted(&state.config, root, path, headers)
-        {
-            return Err(resp);
-        }
+        crate::access::verify_access_encrypted(&state.config, root, path, headers)?;
         return Ok(());
     }
 
@@ -138,15 +135,17 @@ pub fn check_access_code(
             let protected = vfs::collect_protected_mount_paths(&state.config, root, path);
             if protected.as_ref().map(|p| !p.is_empty()).unwrap_or(false) {
                 let pm = protected.unwrap_or_default();
-                return Err((
-                    StatusCode::FORBIDDEN,
-                    axum::Json(serde_json::json!({
-                        "error": "需要访问码或访问码错误",
-                        "require_code": true,
-                        "protected_mount_paths": pm,
-                    })),
-                )
-                    .into_response());
+                return Err(Box::new(
+                    (
+                        StatusCode::FORBIDDEN,
+                        axum::Json(serde_json::json!({
+                            "error": "需要访问码或访问码错误",
+                            "require_code": true,
+                            "protected_mount_paths": pm,
+                        })),
+                    )
+                        .into_response(),
+                ));
             }
             return Ok(());
         }
@@ -159,15 +158,17 @@ pub fn check_access_code(
         }
     }
     let protected = vfs::collect_protected_mount_paths(&state.config, root, path).unwrap_or_default();
-    Err((
-        StatusCode::FORBIDDEN,
-        axum::Json(serde_json::json!({
-            "error": "需要访问码或访问码错误",
-            "require_code": true,
-            "protected_mount_paths": protected,
-        })),
-    )
-        .into_response())
+    Err(Box::new(
+        (
+            StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({
+                "error": "需要访问码或访问码错误",
+                "require_code": true,
+                "protected_mount_paths": protected,
+            })),
+        )
+            .into_response(),
+    ))
 }
 
 /// 解析 root+path 到真实路径及权限
@@ -278,9 +279,7 @@ fn parse_user_agent_platform(ua: &str) -> (String, String) {
         "aarch64"
     } else if ua_lower.contains("x86") || ua_lower.contains("i686") {
         "x86"
-    } else if os == "windows" || os == "linux" {
-        "x86_64"
-    } else if os == "macos" {
+    } else if os == "windows" || os == "linux" || os == "macos" {
         "x86_64"
     } else {
         "unknown"

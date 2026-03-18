@@ -11,8 +11,8 @@ use crate::error::{Error, Result};
 /// PathBuf 的 serde 序列化辅助（跨平台路径字符串）
 mod path_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use std::path::PathBuf;
-    pub fn serialize<S>(path: &PathBuf, s: S) -> Result<S::Ok, S::Error>
+    use std::path::{Path, PathBuf};
+    pub fn serialize<S>(path: &Path, s: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -173,7 +173,7 @@ fn default_port() -> u16 {
 }
 
 /// 访问控制配置（预留）
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AccessConfig {
     /// 是否需要密码
     #[serde(default)]
@@ -184,7 +184,7 @@ pub struct AccessConfig {
 }
 
 /// 完整配置
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
     /// 虚拟文件系统列表（唯一数据源，替代原 shared_dirs 与 virtual_mounts）
     #[serde(default)]
@@ -197,16 +197,6 @@ pub struct Config {
     pub access: AccessConfig,
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            virtual_file_systems: Vec::new(),
-            server: ServerConfig::default(),
-            access: AccessConfig::default(),
-        }
-    }
-}
-
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
@@ -214,15 +204,6 @@ impl Default for ServerConfig {
             port: default_port(),
             allow_hidden: false,
             max_upload_size_mb: 0,
-        }
-    }
-}
-
-impl Default for AccessConfig {
-    fn default() -> Self {
-        Self {
-            require_password: false,
-            password_hash: None,
         }
     }
 }
