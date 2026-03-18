@@ -124,13 +124,16 @@ pub fn list_dir(
         }
     }
 
-    // 2. 子挂载：virtual_path 以 path/ 开头，取下一段作为虚拟子目录名
+    // 2. 子挂载：virtual_path 以 path/ 开头，取下一段作为虚拟子项名
+    //    若该挂载点恰好落在「直接子路径」且 real_path 为文件，则列为文件而非目录
+    let path_norm_trim = path_norm.trim_end_matches('/');
     for mount in active_mounts(vfs) {
         let mp = normalize_virtual_path(&mount.virtual_path);
-        if mp == "/" || mp == path_norm {
+        let mp_trim = mp.trim_end_matches('/');
+        if mp_trim == "/" || mp_trim == path_norm_trim {
             continue;
         }
-        let rest = mp.strip_prefix(&path_prefix)?;
+        let rest = mp_trim.strip_prefix(&path_prefix)?;
         let next_seg = rest.split('/').next()?;
         if next_seg.is_empty() {
             continue;
@@ -138,18 +141,40 @@ pub fn list_dir(
         if names.contains(next_seg) {
             continue;
         }
+        let vp_child = if path_norm_trim == "/" || path_norm_trim.is_empty() {
+            format!("/{}", next_seg)
+        } else {
+            format!("{}/{}", path_norm_trim, next_seg)
+        };
+        let mount_is_leaf_at_child = mp_trim == vp_child;
+        let treat_as_file =
+            mount_is_leaf_at_child && (mount.real_is_file || mount.real_path.is_file());
+
         names.insert(next_seg.to_string());
         let entry_path = if path_norm == "/" {
             format!("/{}", next_seg)
         } else {
             format!("{}/{}", path_norm, next_seg)
         };
+
+        let (is_dir, size, modified) = if treat_as_file {
+            let meta = mount.real_path.metadata().ok();
+            let len = meta.as_ref().filter(|m| m.is_file()).map(|m| m.len());
+            let modi = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
+            (false, len, modi)
+        } else {
+            (true, None, None)
+        };
+
         entries.push(ListEntry {
             name: next_seg.to_string(),
             path: entry_path,
-            is_dir: true,
-            size: None,
-            modified: None,
+            is_dir,
+            size,
+            modified,
         });
     }
 

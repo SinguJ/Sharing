@@ -16,6 +16,8 @@ const ICONS = {
   folderPlus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>',
   folderOpen: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="2 12 5 12 7 12 12 12"/></svg>',
   filePlus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>',
+  /** 统一挂载（本地文件或文件夹） */
+  mountTarget: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6"/><path d="M9 14h6"/></svg>',
 };
 
 /** 虚拟文件系统数据（内存中的列表） */
@@ -313,7 +315,8 @@ function mountsToTree(mounts, virtualDirs) {
       const isLast = i === segments.length - 1;
       if (!node) {
         if (isLast) {
-          const looksLikeFile = /\.\w{1,6}$/.test(seg);
+          /* 以配置中的 real_is_file 为准，避免无扩展名文件被误判为目录 */
+          const looksLikeFile = !!m.real_is_file;
           node = {
             type: looksLikeFile ? 'file' : 'dir',
             id: seg,
@@ -331,7 +334,7 @@ function mountsToTree(mounts, virtualDirs) {
         parent.children.push(node);
       } else if (isLast) {
         /* 挂载路径与虚拟目录重合时，用挂载信息覆盖 */
-        const looksLikeFile = /\.\w{1,6}$/.test(seg);
+        const looksLikeFile = !!m.real_is_file;
         node.type = looksLikeFile ? 'file' : 'dir';
         node.realPath = m.real_path;
         node.accessCode = m.access_code || null;
@@ -420,7 +423,7 @@ function renderVfsList() {
   tbody.innerHTML = '';
 
   if (virtualFileSystems.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="4" class="dir-empty">暂无虚拟文件系统，点击下方按钮添加。</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4" class="dir-empty">暂无虚拟文件系统，请点击上方「创建」。</td></tr>';
     renderMainVfsPlaceholder();
     return;
   }
@@ -506,6 +509,25 @@ function renderVfsTreeTableNode(node, depth, pathToMount, vfsIndex) {
       actions = '<button type="button" class="btn-icon btn-small tree-node-config" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" data-path="' + escapeHtml(node.path) + '" title="设置">' + ICONS.gear + '</button> ' +
         '<button type="button" class="btn-icon btn-small btn-perms" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="权限">' + ICONS.shield + '</button> ';
     }
+    /* 虚拟目录与目录型挂载点下可继续建子目录或挂载 */
+    const canNest = node.type === 'vdir' || node.type === 'dir';
+    if (canNest) {
+      actions +=
+        '<button type="button" class="btn-icon btn-small tree-add-vdir" data-vfs-index="' +
+        vfsIndex +
+        '" data-parent-path="' +
+        escapeHtml(node.path) +
+        '" title="子目录">' +
+        ICONS.folderPlus +
+        '</button> ' +
+        '<button type="button" class="btn-icon btn-small tree-add-mount" data-vfs-index="' +
+        vfsIndex +
+        '" data-parent-path="' +
+        escapeHtml(node.path) +
+        '" title="挂载">' +
+        ICONS.mountTarget +
+        '</button> ';
+    }
     actions += '<button type="button" class="btn-icon btn-small tree-node-remove" data-path="' + escapeHtml(node.path) + '" title="删除">' + ICONS.trash + '</button>';
   }
 
@@ -537,9 +559,17 @@ function renderVfsDetailMounts() {
       const rootRow = document.createElement('div');
       rootRow.className = 'tree-table-row root-row' + (selectedTreePath === '/' ? ' selected' : '');
       rootRow.dataset.path = '/';
-      const rootActions = '<button type="button" class="btn-icon btn-small add-virtual-dir-root" title="添加子目录">' + ICONS.folderPlus + '</button> ' +
-        '<button type="button" class="btn-icon btn-small add-mount-dir-root" title="挂载目录">' + ICONS.folderOpen + '</button> ' +
-        '<button type="button" class="btn-icon btn-small add-mount-file-root" title="挂载文件">' + ICONS.filePlus + '</button>';
+      const rootActions =
+        '<button type="button" class="btn-icon btn-small tree-add-vdir" data-vfs-index="' +
+        vi +
+        '" data-parent-path="/" title="子目录">' +
+        ICONS.folderPlus +
+        '</button> ' +
+        '<button type="button" class="btn-icon btn-small tree-add-mount" data-vfs-index="' +
+        vi +
+        '" data-parent-path="/" title="挂载">' +
+        ICONS.mountTarget +
+        '</button>';
       rootRow.innerHTML = '<span class="tree-table-label">📂 / （根）</span><span class="tree-table-actions">' + rootActions + '</span>';
       rootRow.addEventListener('click', (e) => {
         if (!e.target.closest('button')) {
@@ -566,25 +596,18 @@ function renderVfsDetailMounts() {
 
   appendNode(tree, 0);
 
-  container.querySelectorAll('.add-virtual-dir-root').forEach((btn) => {
+  container.querySelectorAll('.tree-add-vdir').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      selectedTreePath = '/';
-      addVirtualDir(vi);
+      openVirtualDirModal(parseInt(btn.dataset.vfsIndex, 10), btn.dataset.parentPath || '/');
     });
   });
-  container.querySelectorAll('.add-mount-dir-root').forEach((btn) => {
+  container.querySelectorAll('.tree-add-mount').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      selectedTreePath = '/';
-      addMount(vi, 'dir');
-    });
-  });
-  container.querySelectorAll('.add-mount-file-root').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      selectedTreePath = '/';
-      addMount(vi, 'file');
+      const idx = parseInt(btn.dataset.vfsIndex, 10);
+      selectedTreePath = btn.dataset.parentPath || '/';
+      addMount(idx, btn.dataset.parentPath || '/');
     });
   });
   container.querySelectorAll('.tree-node-config').forEach((btn) => {
@@ -667,6 +690,7 @@ async function loadConfig() {
         mounts: (vfs.mounts || []).map((m) => ({
           virtual_path: m.virtual_path || '/',
           real_path: typeof m.real_path === 'string' ? m.real_path : String(m.real_path || ''),
+          real_is_file: !!m.real_is_file,
           name: m.name || null,
           enabled: m.enabled !== false,
           access_code: m.access_code || null,
@@ -699,6 +723,7 @@ async function saveConfig() {
       mounts: vfs.mounts.map((m) => ({
         virtual_path: m.virtual_path || '/',
         real_path: m.real_path,
+        real_is_file: !!m.real_is_file,
         name: m.name || null,
         enabled: m.enabled !== false,
         access_code: m.access_code || null,
@@ -739,6 +764,7 @@ async function saveConfigSilent() {
       mounts: vfs.mounts.map((m) => ({
         virtual_path: m.virtual_path || '/',
         real_path: m.real_path,
+        real_is_file: !!m.real_is_file,
         name: m.name || null,
         enabled: m.enabled !== false,
         access_code: m.access_code || null,
@@ -769,12 +795,37 @@ function addVfs() {
   renderVfsList();
 }
 
-/** 添加虚拟目录 */
-function addVirtualDir(vfsIndex) {
-  const name = prompt('请输入虚拟目录名称（即路径段 ID，同级唯一）：');
-  if (!name || !name.trim()) return;
-  const id = name.trim().replace(/[/\\]/g, '_');
-  const parent = selectedTreePath === '/' ? '' : selectedTreePath.replace(/\/$/, '');
+/** 创建虚拟目录弹窗：待写入的 VFS 与父路径 */
+let virtualDirPendingVfs = -1;
+let virtualDirPendingParent = '/';
+
+/** 打开「创建虚拟目录」弹窗（与权限弹窗同风格的遮罩卡片） */
+function openVirtualDirModal(vfsIndex, parentPath) {
+  virtualDirPendingVfs = vfsIndex;
+  virtualDirPendingParent = parentPath || '/';
+  document.getElementById('virtual-dir-id-input').value = '';
+  document.getElementById('virtual-dir-overlay').style.display = 'flex';
+  setTimeout(() => document.getElementById('virtual-dir-id-input').focus(), 80);
+}
+
+function closeVirtualDirModal() {
+  document.getElementById('virtual-dir-overlay').style.display = 'none';
+  virtualDirPendingVfs = -1;
+}
+
+/**
+ * 在指定父路径下创建虚拟目录（路径段 ID 同级唯一）
+ * @param {number} vfsIndex
+ * @param {string} parentPath 父虚拟路径，如 "/" 或 "/a"
+ * @param {string} rawName 用户输入的 ID
+ */
+function addVirtualDirWithId(vfsIndex, parentPath, rawName) {
+  if (!rawName || !String(rawName).trim()) {
+    alert('请输入目录 ID');
+    return;
+  }
+  const id = String(rawName).trim().replace(/[/\\]/g, '_');
+  const parent = parentPath === '/' ? '' : String(parentPath).replace(/\/$/, '');
   const path = parent ? parent + '/' + id : '/' + id;
   const vfs = virtualFileSystems[vfsIndex];
   if (!vfs.virtual_dirs) vfs.virtual_dirs = [{ path: '/', id: '', name: '/', access_code: null }];
@@ -788,6 +839,8 @@ function addVirtualDir(vfsIndex) {
     return;
   }
   vfs.virtual_dirs.push({ path, id, name: id, access_code: null });
+  saveConfigSilent();
+  closeVirtualDirModal();
   if (currentEditingVfsIndex === vfsIndex) renderVfsDetailMounts();
   renderVfsList();
   renderMainVfsPlaceholder();
@@ -803,15 +856,21 @@ function removeVfs(vfsIndex) {
   renderVfsList();
 }
 
-/** 添加挂载 */
-async function addMount(vfsIndex, type) {
+/**
+ * 添加挂载：统一入口，先系统选文件夹，取消后再选文件；虚拟路径取所选项名称。
+ * @param {number} vfsIndex
+ * @param {string} parentPath 挂载父路径
+ */
+async function addMount(vfsIndex, parentPath) {
   const invoke = getInvoke();
   if (!invoke) return;
   try {
-    const path = type === 'dir' ? await invoke('open_folder_dialog') : await invoke('open_file_dialog');
-    if (!path) return;
+    const res = await invoke('open_mount_target_dialog');
+    if (!res || !res.path) return;
+    const path = res.path;
+    const isFile = !!res.is_file;
     const name = path.replace(/^.*[/\\]/, '') || 'mount';
-    const parent = (selectedTreePath === '/' ? '' : selectedTreePath.replace(/\/$/, ''));
+    const parent = parentPath === '/' ? '' : String(parentPath).replace(/\/$/, '');
     const virtualPath = parent ? parent + '/' + name : '/' + name;
     const overlap = checkMountOverlap(virtualPath, vfsIndex, -1);
     if (overlap && !confirm(`路径 "${virtualPath}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`)) {
@@ -820,33 +879,41 @@ async function addMount(vfsIndex, type) {
     virtualFileSystems[vfsIndex].mounts.push({
       virtual_path: virtualPath,
       real_path: path,
+      real_is_file: isFile,
       name: null,
       enabled: true,
       access_code: null,
       expires_at: null,
       permissions: defaultPerms(),
     });
+    saveConfigSilent();
     if (currentEditingVfsIndex === vfsIndex) {
       renderVfsDetailMounts();
     }
     renderVfsList();
+    renderMainVfsPlaceholder();
   } catch (e) {
-    alert(type === 'dir' ? '选择目录失败: ' + String(e) : '选择文件失败: ' + String(e));
+    alert('选择失败: ' + String(e));
   }
 }
 
-/** 更换挂载的真实路径 */
+/** 更换挂载的真实路径（与新建挂载相同：先文件夹后文件） */
 async function browseMount(vfsIndex, mountIndex) {
   const invoke = getInvoke();
   if (!invoke) return;
   try {
-    const path = await invoke('open_folder_dialog');
-    if (!path) return;
-    virtualFileSystems[vfsIndex].mounts[mountIndex].real_path = path;
+    const res = await invoke('open_mount_target_dialog');
+    if (!res || !res.path) return;
+    const m = virtualFileSystems[vfsIndex].mounts[mountIndex];
+    m.real_path = res.path;
+    m.real_is_file = !!res.is_file;
+    saveConfigSilent();
     if (currentEditingVfsIndex === vfsIndex) {
       renderVfsDetailMounts();
     }
     renderVfsList();
+    renderMainVfsPlaceholder();
+    document.getElementById('node-config-path').textContent = res.path;
   } catch (e) {
     alert('选择失败: ' + String(e));
   }
@@ -1018,16 +1085,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   document.getElementById('btn-vfs-clear-expired').addEventListener('click', clearExpiredMounts);
-  document.getElementById('btn-add-virtual-dir-detail').addEventListener('click', () => {
-    if (currentEditingVfsIndex >= 0) addVirtualDir(currentEditingVfsIndex);
-  });
-  document.getElementById('btn-add-mount-dir-detail').addEventListener('click', () => {
-    if (currentEditingVfsIndex >= 0) addMount(currentEditingVfsIndex, 'dir');
-  });
-  document.getElementById('btn-add-mount-file-detail').addEventListener('click', () => {
-    if (currentEditingVfsIndex >= 0) addMount(currentEditingVfsIndex, 'file');
-  });
-
   document.getElementById('node-config-cancel').addEventListener('click', () => {
     document.getElementById('node-config-overlay').style.display = 'none';
     nodeConfigVfsIndex = -1;
@@ -1035,16 +1092,26 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('node-config-save').addEventListener('click', saveNodeConfig);
   document.getElementById('node-config-browse').addEventListener('click', async () => {
-    if (nodeConfigMountIndex < 0) return;
-    const invoke = getInvoke();
-    if (!invoke) return;
-    try {
-      const path = await invoke('open_folder_dialog');
-      if (!path) return;
-      virtualFileSystems[nodeConfigVfsIndex].mounts[nodeConfigMountIndex].real_path = path;
-      document.getElementById('node-config-path').textContent = path;
-    } catch (e) {
-      alert('选择失败: ' + String(e));
+    if (nodeConfigMountIndex < 0 || nodeConfigVfsIndex < 0) return;
+    await browseMount(nodeConfigVfsIndex, nodeConfigMountIndex);
+  });
+
+  document.getElementById('virtual-dir-cancel').addEventListener('click', closeVirtualDirModal);
+  document.getElementById('virtual-dir-confirm').addEventListener('click', () => {
+    if (virtualDirPendingVfs < 0) return;
+    addVirtualDirWithId(
+      virtualDirPendingVfs,
+      virtualDirPendingParent,
+      document.getElementById('virtual-dir-id-input').value,
+    );
+  });
+  document.getElementById('virtual-dir-overlay').addEventListener('click', (e) => {
+    if (e.target.id === 'virtual-dir-overlay') closeVirtualDirModal();
+  });
+  document.getElementById('virtual-dir-id-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('virtual-dir-confirm').click();
     }
   });
   document.addEventListener('visibilitychange', () => {

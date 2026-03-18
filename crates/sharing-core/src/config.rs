@@ -115,6 +115,10 @@ pub struct Mount {
     /// 本地真实路径
     #[serde(with = "path_serde")]
     pub real_path: PathBuf,
+    /// 是否为单文件挂载：用户通过文件选择器选中的为 true，选目录为 false。
+    /// 与 `real_path` 在磁盘上的类型应对应；加载配置时会按实际路径自动校正。
+    #[serde(default)]
+    pub real_is_file: bool,
     /// 显示名称（可选），不填则用 virtual_path 最后一段
     #[serde(default)]
     pub name: Option<String>,

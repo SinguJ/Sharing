@@ -10,10 +10,26 @@ static SERVER_RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// 获取当前配置
 ///
-/// 从配置文件加载并返回完整配置结构
+/// 从配置文件加载并返回完整配置结构；按真实路径类型校正 `real_is_file` 并写回，避免旧数据把文件挂载当目录。
 #[tauri::command]
 pub fn get_config() -> Result<Config, String> {
-    Config::load().map_err(|e| e.to_string())
+    let mut config = Config::load().map_err(|e| e.to_string())?;
+    let mut changed = false;
+    for vfs in &mut config.virtual_file_systems {
+        for m in &mut vfs.mounts {
+            if m.real_path.is_file() && !m.real_is_file {
+                m.real_is_file = true;
+                changed = true;
+            } else if m.real_path.is_dir() && m.real_is_file {
+                m.real_is_file = false;
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        let _ = config.save();
+    }
+    Ok(config)
 }
 
 /// 保存配置到文件
@@ -98,20 +114,37 @@ pub fn get_local_ip() -> Result<String, String> {
         .map_err(|e| format!("获取本机 IP 失败: {}", e))
 }
 
-/// 打开文件夹选择对话框
+/// 统一挂载目标选择：先打开文件夹选择；用户取消后再打开文件选择。
+///
+/// Windows 等平台无法在单一系统对话框内同时选文件与目录，故采用「文件夹 → 取消 → 文件」串联，
+/// 界面侧只暴露一个「挂载」入口。返回 `{ path, is_file }`，两步均取消则 `null`。
 #[tauri::command]
-pub async fn open_folder_dialog(app: tauri::AppHandle) -> Result<Option<String>, String> {
+pub async fn open_mount_target_dialog(
+    app: tauri::AppHandle,
+) -> Result<Option<serde_json::Value>, String> {
     use tauri_plugin_dialog::DialogExt;
-    let path = app.dialog().file().blocking_pick_folder();
-    Ok(path.map(|p| p.to_string()))
-}
-
-/// 打开文件选择对话框（用于虚拟挂载单个文件）
-#[tauri::command]
-pub async fn open_file_dialog(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-    let path = app.dialog().file().blocking_pick_file();
-    Ok(path.map(|p| p.to_string()))
+    let folder = app
+        .dialog()
+        .file()
+        .set_title("选择要挂载的文件夹（若需挂载单个文件请先取消）")
+        .blocking_pick_folder();
+    if let Some(p) = folder {
+        return Ok(Some(serde_json::json!({
+            "path": p.to_string(),
+            "is_file": false
+        })));
+    }
+    let file = app
+        .dialog()
+        .file()
+        .set_title("选择要挂载的文件")
+        .blocking_pick_file();
+    Ok(file.map(|p| {
+        serde_json::json!({
+            "path": p.to_string(),
+            "is_file": true
+        })
+    }))
 }
 
 /// 清除目录打包下载的本地缓存

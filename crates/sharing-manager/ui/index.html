@@ -38,9 +38,9 @@
       </div>
     </section>
 
-    <section class="card">
+    <section class="card card-vfs-main">
       <h2>虚拟文件系统</h2>
-      <div id="main-vfs-area">
+      <div id="main-vfs-area" class="main-vfs-area-tall">
         <p class="hint">加载中…</p>
       </div>
     </section>
@@ -88,9 +88,15 @@
 
         <div id="panel-vfs" class="settings-panel">
           <section class="card">
-            <h2>虚拟文件系统</h2>
+            <div class="card-header-row">
+              <h2>虚拟文件系统</h2>
+              <button id="btn-add-vfs" type="button" class="btn-primary btn-with-icon" title="创建新的虚拟文件系统">
+                <svg class="btn-leading-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                创建
+              </button>
+            </div>
             <p class="hint">点击列表项进入管理，每个 VFS 对应一个共享根（如 v:0、v:1）</p>
-            <div class="vfs-table-wrap">
+            <div class="vfs-table-wrap vfs-table-wrap-tall">
               <table class="vfs-table">
                 <thead>
                   <tr>
@@ -102,9 +108,6 @@
                 </thead>
                 <tbody id="vfs-list"></tbody>
               </table>
-            </div>
-            <div class="dir-actions">
-              <button id="btn-add-vfs" type="button" class="btn-add">+ 添加虚拟文件系统</button>
             </div>
           </section>
         </div>
@@ -126,7 +129,7 @@
     <header class="main-header">
       <div class="header-left">
         <button id="btn-vfs-back" type="button" class="btn-text">← 返回</button>
-        <input type="text" id="vfs-detail-name" class="vfs-name-input" placeholder="虚拟文件系统名称" style="flex:1;max-width:300px">
+        <input type="text" id="vfs-detail-name" class="vfs-name-input vfs-name-input-wide" placeholder="虚拟文件系统名称">
         <button id="btn-vfs-clear-expired" type="button" class="btn-icon" title="移除所有已过期挂载点">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
         </button>
@@ -134,14 +137,27 @@
     </header>
     <section class="card">
       <h2>文件树</h2>
-      <div class="vfs-tree-container" id="vfs-tree-container"></div>
-      <div class="dir-actions">
-        <span id="vfs-tree-add-hint" class="hint">选择上方节点后，新项将添加到该路径下</span>
-        <button type="button" class="btn-icon btn-add add-virtual-dir-detail" id="btn-add-virtual-dir-detail" title="添加子目录" aria-label="添加子目录"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg></button>
-        <button type="button" class="btn-icon btn-add add-mount-dir-detail" id="btn-add-mount-dir-detail" title="挂载目录" aria-label="挂载目录"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="2 12 5 12 7 12 12 12"/></svg></button>
-        <button type="button" class="btn-icon btn-add add-mount-file-detail" id="btn-add-mount-file-detail" title="挂载文件" aria-label="挂载文件"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg></button>
-      </div>
+      <p class="hint tree-toolbar-hint">在对应行点击「子目录」「挂载」；挂载时先选文件夹，若需挂载文件请先取消再选文件。</p>
+      <div class="vfs-tree-container vfs-tree-container-tall" id="vfs-tree-container"></div>
     </section>
+  </div>
+
+  <!-- 创建虚拟目录（与配置/权限弹窗一致的卡片风格） -->
+  <div id="virtual-dir-overlay" class="perms-overlay" style="display:none;">
+    <div class="perms-modal perms-modal-narrow">
+      <h3>创建虚拟目录</h3>
+      <p class="hint modal-lead">路径段 ID，同级唯一，用于 URL 路径（不可用 / 与 \\）。</p>
+      <div class="perms-form">
+        <div class="form-group">
+          <label for="virtual-dir-id-input">目录 ID</label>
+          <input type="text" id="virtual-dir-id-input" placeholder="例如 docs、media" autocomplete="off">
+        </div>
+      </div>
+      <div class="perms-actions">
+        <button id="virtual-dir-cancel" type="button">取消</button>
+        <button id="virtual-dir-confirm" type="button" class="primary">创建</button>
+      </div>
+    </div>
   </div>
 
   <!-- 节点配置弹窗（ID、名称、访问码、有效时间） -->
@@ -170,7 +186,7 @@
         <div class="form-group" id="node-config-path-group" style="display:none;">
           <label>真实路径</label>
           <span id="node-config-path" class="path-display"></span>
-          <button type="button" class="btn-icon btn-small" id="node-config-browse" title="选择目录">
+          <button type="button" class="btn-icon btn-small" id="node-config-browse" title="重新选择本地路径（文件夹或文件）">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           </button>
         </div>

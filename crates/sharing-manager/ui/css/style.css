@@ -6,15 +6,15 @@
 
 body {
   margin: 0;
-  padding: 1rem;
+  padding: 1.35rem 1.5rem;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-size: 14px;
+  font-size: 15px;
   color: #333;
-  background: #f5f5f5;
+  background: #f0f2f5;
 }
 
 .container {
-  max-width: 640px;
+  max-width: 920px;
   margin: 0 auto;
 }
 
@@ -119,25 +119,60 @@ header h1 {
 
 .card {
   background: #fff;
-  border-radius: 8px;
-  padding: 1.25rem;
-  margin-bottom: 1rem;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  border-radius: 10px;
+  padding: 1.5rem 1.65rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 
 .card h2 {
   margin: 0 0 1rem;
-  font-size: 1.1rem;
+  font-size: 1.2rem;
+}
+
+/* 卡片标题行：右侧主操作按钮 */
+.card-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+.card-header-row h2 {
+  margin: 0;
+}
+
+.btn-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.btn-leading-icon {
+  flex-shrink: 0;
+}
+
+button.primary,
+.btn-primary {
+  background: #0078d4;
+  color: #fff;
+  border-color: #0078d4;
+}
+button.primary:hover:not(:disabled),
+.btn-primary:hover:not(:disabled) {
+  background: #106ebe;
 }
 
 #status-area p {
-  margin: 0.5rem 0;
+  margin: 0.55rem 0;
+  line-height: 1.5;
 }
 
 .actions {
-  margin-top: 1rem;
+  margin-top: 1.15rem;
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.6rem;
 }
 
 button {
@@ -379,6 +414,18 @@ button.primary:hover:not(:disabled) {
   font-size: 1.1rem;
 }
 
+.perms-modal-narrow {
+  max-width: 400px;
+}
+.modal-lead {
+  margin: 0 0 1rem;
+  line-height: 1.45;
+}
+.tree-toolbar-hint {
+  margin: 0 0 0.85rem;
+  line-height: 1.45;
+}
+
 .perms-section {
   margin-bottom: 1rem;
 }
@@ -416,10 +463,18 @@ button.primary:hover:not(:disabled) {
   font-size: 0.8rem;
 }
 
-/* VFS 列表表格 */
+/* VFS 列表表格（设置页加高） */
 .vfs-table-wrap {
-  margin-bottom: 1rem;
+  margin-bottom: 0.5rem;
   overflow-x: auto;
+}
+.vfs-table-wrap-tall {
+  min-height: 220px;
+  max-height: 420px;
+  overflow-y: auto;
+  border: 1px solid #eee;
+  border-radius: 8px;
+  background: #fafbfc;
 }
 .vfs-table {
   width: 100%;
@@ -479,10 +534,24 @@ button.primary:hover:not(:disabled) {
   border-color: #0078d4;
   color: #0078d4;
 }
+/* 主界面 VFS 树区域加高 */
+.main-vfs-area-tall {
+  min-height: 200px;
+}
+.card-vfs-main .vfs-tabs {
+  margin-bottom: 0.85rem;
+}
 .vfs-tree {
   font-family: ui-monospace, monospace;
   font-size: 0.9rem;
-  line-height: 1.6;
+  line-height: 1.65;
+  min-height: 240px;
+  max-height: 400px;
+  overflow: auto;
+  padding: 0.5rem 0.35rem;
+  border: 1px solid #eee;
+  border-radius: 8px;
+  background: #fafbfc;
 }
 .tree-node {
   padding: 0.2rem 0;
@@ -508,21 +577,32 @@ button.primary:hover:not(:disabled) {
   box-shadow: inset 3px 0 0 #ff9800;
 }
 
-/* VFS 管理 TreeTable */
+/* VFS 管理 TreeTable（文件树加高） */
 .vfs-tree-container {
   border: 1px solid #eee;
-  border-radius: 4px;
-  background: #fff;
+  border-radius: 8px;
+  background: #fafbfc;
   margin-bottom: 0.5rem;
-  min-height: 80px;
+  min-height: 120px;
+}
+.vfs-tree-container-tall {
+  min-height: 380px;
+  max-height: 520px;
+  overflow-y: auto;
+}
+.vfs-name-input-wide {
+  flex: 1;
+  max-width: min(480px, 100%) !important;
+  width: auto !important;
 }
 .tree-table-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.4rem 0.75rem;
+  padding: 0.5rem 0.85rem;
   border-bottom: 1px solid #f0f0f0;
   cursor: pointer;
+  min-height: 2.5rem;
 }
 .tree-table-row:hover {
   background: #f9f9f9;
