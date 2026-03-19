@@ -227,35 +227,6 @@ body {
   align-items: center;
 }
 
-.tree-type-badge {
-  font-size: 0.65rem;
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
-  margin-right: 0.25rem;
-  vertical-align: middle;
-}
-
-/* 暗色背景下仍可辨的半透明底 + 浅色字（不依赖可能缺失的 palette token） */
-.tree-type-badge--root {
-  background: rgba(96, 165, 250, 0.22);
-  color: #93c5fd;
-}
-
-.tree-type-badge--vdir {
-  background: rgba(192, 132, 252, 0.22);
-  color: #d8b4fe;
-}
-
-.tree-type-badge--dir {
-  background: rgba(52, 211, 153, 0.2);
-  color: #6ee7b7;
-}
-
-.tree-type-badge--file {
-  background: rgba(251, 191, 36, 0.2);
-  color: #fcd34d;
-}
-
 .settings-layout {
   display: grid;
   grid-template-columns: 160px 1fr;
