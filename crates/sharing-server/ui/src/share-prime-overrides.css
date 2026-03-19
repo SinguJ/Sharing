@@ -1,0 +1,7 @@
+/**
+ * PrimeVue 未覆盖到的页面级兜底：与 Aura CSS 变量对齐，防止 body 使用浏览器默认色
+ * 与浅色/深色 surface 叠在一起时产生「浅底浅字」错觉
+ */
+body.share-page {
+  color: var(--p-text-color);
+}

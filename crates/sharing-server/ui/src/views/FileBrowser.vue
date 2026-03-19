@@ -612,6 +612,8 @@ onMounted(async () => {
   padding: 0.75rem 1rem;
   border-bottom: 1px solid var(--p-surface-border);
   cursor: pointer;
+  /* 显式使用主题前景色，避免继承链断裂时出现与 surface 对比不足 */
+  color: var(--p-text-color);
 }
 
 .file-item:last-child {
@@ -627,6 +629,12 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  min-width: 0;
+}
+
+.file-item-main > i {
+  flex-shrink: 0;
+  color: var(--p-text-muted-color);
 }
 
 .file-item-main .name {
