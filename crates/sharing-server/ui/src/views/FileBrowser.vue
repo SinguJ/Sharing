@@ -118,8 +118,11 @@
       </div>
     </div>
 
-    <!-- 面包屑 + 工具行与表格合并为同一 surface-card，层次更紧凑 -->
-    <div v-else class="content surface-card browse-main-panel">
+    <!--
+      仅在地址栏已包含 root 段（如 /share/v%3A0/...）时展示浏览器；
+      /share 枢纽：多根→上一块卡片；单根→下方短暂加载直至 replace 到 /share/{root}
+    -->
+    <div v-else-if="effectiveRoot" class="content surface-card browse-main-panel">
       <div class="browse-panel-toolbar">
         <div class="toolbar-row breadcrumb-row">
           <Breadcrumb
@@ -128,7 +131,7 @@
             class="breadcrumb-root"
           />
         </div>
-        <div v-if="effectiveRoot" class="toolbar-row controls-row">
+        <div class="toolbar-row controls-row">
           <div class="search-group">
             <InputText
               v-model="searchExt"
@@ -273,6 +276,12 @@
       </div>
     </div>
 
+    <!-- 枢纽页：根列表尚未写入 URL（典型为单根即将 replace） -->
+    <div v-else class="share-hub-loading surface-card">
+      <ProgressSpinner />
+      <p class="share-hub-loading-text">{{ hubLoadingHint }}</p>
+    </div>
+
     <Dialog
       v-model:visible="accessCodeVisible"
       class="access-dialog"
@@ -370,37 +379,42 @@ const isDarkUi = ref(false)
 /** 从 URL pathMatch 解析出的段（/share 之后） */
 const routeSegments = computed(() => pathMatchSegments(route.params.pathMatch))
 
-/** URL 中的 root 与虚拟路径；无 URL 根时 root 为 null */
+/** URL 中的 root 与虚拟路径；停在 /share 枢纽且无 path 段时为 null */
 const parsedUrlPath = computed(() => rootAndVirtualFromSegments(routeSegments.value))
 
 /**
- * 当前 API 使用的 root：优先地址栏第一段；仅单根 VFS 时允许省略在 URL 中
+ * 当前 API 使用的 root：仅当地址栏已包含 /share/{root}/… 的第一段（不在枢纽页用单根兜底，避免在 /share 误列目录）
  */
-const effectiveRoot = computed((): string | null => {
-  const fromUrl = parsedUrlPath.value.root
-  if (fromUrl) return fromUrl
-  if (roots.value.length === 1) return String(roots.value[0].id ?? 'v:0')
-  return null
-})
+const effectiveRoot = computed((): string | null => parsedUrlPath.value.root)
 
 /**
- * 当前虚拟路径（传给 items?path=）：URL 有 root 时跟随 URL；单根且仅停在 /share/ 时为 /
+ * 当前虚拟路径（传给 items?path=）：仅在有 URL root 时有效
  */
-const effectiveVirtualPath = computed((): string => {
-  if (parsedUrlPath.value.root) return parsedUrlPath.value.virtualPath
-  if (roots.value.length === 1) return '/'
-  return '/'
-})
+const effectiveVirtualPath = computed((): string =>
+  parsedUrlPath.value.root ? parsedUrlPath.value.virtualPath : '/'
+)
 
-/** 多根且地址栏未出现 root 段时展示根选择卡片 */
+/**
+ * 多虚拟文件系统且当前 URL 仍为 /share（无 root 段）→ 选择界面
+ */
 const showRootSelector = computed(
   () => roots.value.length > 1 && !parsedUrlPath.value.root
 )
 
+/** 枢纽页单根等待跳转时的提示文案 */
+const hubLoadingHint = computed(() => {
+  if (roots.value.length === 0) return '正在加载共享目录…'
+  return '正在进入文件系统…'
+})
+
 const currentRootDisplayName = computed(() => {
-  if (!effectiveRoot.value) return '未选择文件系统'
-  const hit = roots.value.find((x) => String(x.id ?? 'v:0') === effectiveRoot.value)
-  return hit?.name || effectiveRoot.value
+  const id = parsedUrlPath.value.root
+  if (id) {
+    const hit = roots.value.find((x) => String(x.id ?? 'v:0') === id)
+    return hit?.name || id
+  }
+  if (roots.value.length > 1) return '选择共享目录'
+  return 'Sharing'
 })
 
 /**
@@ -762,7 +776,10 @@ onMounted(async () => {
     router.replace({ path: buildShareBrowsePath(legacyRoot, '/') })
     return
   }
-  /** 单根时默认补全 URL，便于分享与刷新 */
+  /**
+   * /share 枢纽：仅一个虚拟文件系统时重定向到 /share/{root}（root 须编码，如 v%3A0）
+   * 多根时留在 /share，由 showRootSelector 展示选择界面
+   */
   if (roots.value.length === 1 && routeSegments.value.length === 0) {
     const id = String(roots.value[0].id ?? 'v:0')
     router.replace({ path: buildShareBrowsePath(id, '/') })
@@ -1009,6 +1026,23 @@ onMounted(async () => {
 
 :deep(.breadcrumb-root .p-breadcrumb-separator),
 :deep(.breadcrumb-root .p-breadcrumb-separator-icon) {
+  color: var(--p-text-muted-color);
+}
+
+/* ---------- /share 枢纽：单根即将 replace 时的占位 ---------- */
+.share-hub-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  min-height: 14rem;
+  padding: 2rem 1.5rem;
+}
+
+.share-hub-loading-text {
+  margin: 0;
+  font-size: 0.95rem;
   color: var(--p-text-muted-color);
 }
 

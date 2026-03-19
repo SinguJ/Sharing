@@ -1,8 +1,12 @@
 /**
  * Vue Router 配置
  *
- * base 为 /share/（与 Vite、Axum 静态回退一致），采用 HTML5 history。
- * 路径：/share/{root}/{…} 由单条 catch-all 解析，避免 :root 与多段路径匹配顺序问题。
+ * 整体流程（与 FileBrowser 一致）：
+ * - 站点 `/` → 服务端 302 到 `/share`（Axum）
+ * - `/share`（path `/`）：多 VFS 展示选择界面；唯一 VFS 则 replace 到 `/share/{root}`
+ * - `/share/{root}/…`：pathMatch 捕获后续段，第一段为 root（如 v%3A0）
+ *
+ * base 为 /share/（Vite、Axum SPA 回退一致），HTML5 history。
  */
 import { createRouter, createWebHistory } from 'vue-router'
 import FileBrowser from '../views/FileBrowser.vue'

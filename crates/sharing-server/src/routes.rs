@@ -57,7 +57,7 @@ pub fn create_router(config: Config) -> Router {
         .layer(CorsLayer::permissive())
 }
 
-/// 根路径重定向到 /share
+/// 站点根路径 → 共享页枢纽 `/share`（由前端决定多根选择或单根再跳 `/share/{root}`）
 async fn redirect_to_share() -> axum::response::Redirect {
     axum::response::Redirect::to("/share")
 }
