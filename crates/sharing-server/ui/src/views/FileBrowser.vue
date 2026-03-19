@@ -549,13 +549,28 @@ onMounted(async () => {
   color: var(--p-text-muted-color);
 }
 
-/* ---------- 通用表面卡片（工具条 / 目录选择 / 列表） ---------- */
+/* ---------- 通用表面卡片（工具条 / 目录选择 / 列表） ----------
+ * 浅色：用 surface-0 纯白铺在淡渐变页面上，避免 surface-100 与 #eef1f7 渐变「糊成一片」
+ * 深色：单独指定 surface-900，避免部分 token 下出现浅灰卡片贴在深渐变上发闷、对比不足
+ */
 .surface-card {
-  background: var(--p-surface-100);
-  border: 1px solid var(--p-surface-border);
+  background: var(--p-surface-0);
+  border: 1px solid var(--p-surface-200);
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 6px 24px rgba(15, 23, 42, 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  .surface-card {
+    background: var(--p-surface-900);
+    border-color: var(--p-surface-700);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.04) inset,
+      0 8px 32px rgba(0, 0, 0, 0.5);
+  }
 }
 
 /* ---------- 工具条面板（与 .surface-card 同用） ---------- */
@@ -635,9 +650,11 @@ onMounted(async () => {
 :deep(.breadcrumb-root .p-breadcrumb-item-label),
 :deep(.breadcrumb-root a.p-breadcrumb-item-label) {
   color: var(--p-text-color);
+  font-weight: 500;
 }
 
-:deep(.breadcrumb-root .p-breadcrumb-separator) {
+:deep(.breadcrumb-root .p-breadcrumb-separator),
+:deep(.breadcrumb-root .p-breadcrumb-separator-icon) {
   color: var(--p-text-muted-color);
 }
 
@@ -674,9 +691,9 @@ onMounted(async () => {
   gap: 0.75rem;
   padding: 1.5rem 2rem;
   min-width: 140px;
-  /* 内层卡片略亮于外层 surface-card，形成层次 */
-  background: var(--p-surface-0);
-  border: 1px solid var(--p-surface-border);
+  /* 外层已是白/深主卡片：内层用略灰的 surface-50，形成「按钮块」层次 */
+  background: var(--p-surface-50);
+  border: 1px solid var(--p-surface-200);
   border-radius: 12px;
   cursor: pointer;
   transition:
@@ -687,10 +704,22 @@ onMounted(async () => {
 }
 
 .root-card:hover {
-  background: var(--p-surface-hover);
+  background: var(--p-surface-100);
   border-color: var(--p-primary-color);
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  .root-card {
+    background: var(--p-surface-800);
+    border-color: var(--p-surface-600);
+  }
+
+  .root-card:hover {
+    background: var(--p-surface-700);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  }
 }
 
 .root-card-icon {
