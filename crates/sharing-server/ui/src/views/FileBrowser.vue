@@ -189,63 +189,81 @@
           {{ error }}
         </Message>
       </div>
-      <div v-else class="file-list">
-        <!-- 空目录提示 -->
-        <div v-if="entries.length === 0" class="share-empty-wrap">
-          <Message severity="secondary" :closable="false" class="share-empty-message">
-            此目录为空
-          </Message>
-        </div>
-        <div
-          v-for="entry in entries"
-          :key="entry.path"
-          class="file-item"
-          :class="{ 'file-item-dir': entry.is_dir }"
-          @click="entry.is_dir ? navigate(entry.path) : null"
-        >
-          <div class="file-item-main">
-            <i :class="entry.is_dir ? 'pi pi-folder' : 'pi pi-file'" />
-            <span class="name">{{ entry.name }}</span>
-            <span v-if="!entry.is_dir && entry.size" class="meta">{{
-              formatSize(entry.size)
+      <!-- 文件列表：DataTable 提供行结构、空状态插槽与后续扩展（排序等） -->
+      <DataTable
+        v-else
+        :value="entries"
+        data-key="path"
+        striped-rows
+        :row-class="fileRowClass"
+        class="share-file-table"
+        @row-click="onFileRowClick"
+      >
+        <template #empty>
+          <div class="share-empty-wrap share-empty-in-table">
+            <Message severity="secondary" :closable="false" class="share-empty-message">
+              此目录为空
+            </Message>
+          </div>
+        </template>
+        <Column field="name" header="名称">
+          <template #body="{ data }">
+            <div class="file-cell-main">
+              <i
+                :class="data.is_dir ? 'pi pi-folder' : 'pi pi-file'"
+                aria-hidden="true"
+              />
+              <span class="name">{{ data.name }}</span>
+            </div>
+          </template>
+        </Column>
+        <Column header="大小" class="share-col-size" header-class="share-th-size">
+          <template #body="{ data }">
+            <span v-if="!data.is_dir && data.size" class="meta">{{
+              formatSize(data.size)
             }}</span>
-          </div>
-          <!-- 固定操作列宽度，避免图标按钮在 flex 下抖动错位 -->
-          <div class="file-item-actions">
-            <a
-              v-if="entry.is_dir"
-              :href="itemsContentUrl(currentRoot!, entry.path)"
-              :download="entry.name + '.zip'"
-              class="btn-download"
-              title="打包下载"
-              @click.stop
-            >
-              <i class="pi pi-download" />
-            </a>
-            <template v-else>
+          </template>
+        </Column>
+        <Column
+          class="share-col-actions"
+          header=""
+          header-class="share-th-actions"
+          :header-style="{ width: '5.75rem', boxSizing: 'border-box' }"
+        >
+          <template #body="{ data }">
+            <div class="file-item-actions" @click.stop>
               <a
-                :href="itemsPreviewUrl(currentRoot!, entry.path)"
-                target="_blank"
-                rel="noopener"
+                v-if="data.is_dir"
+                :href="itemsContentUrl(currentRoot!, data.path)"
+                :download="data.name + '.zip'"
                 class="btn-download"
-                title="预览"
-                @click.stop
+                title="打包下载"
               >
-                <i class="pi pi-eye" />
+                <i class="pi pi-download" aria-hidden="true" />
               </a>
-              <a
-                :href="itemsContentUrl(currentRoot!, entry.path)"
-                :download="entry.name"
-                class="btn-download"
-                title="下载"
-                @click.stop
-              >
-                <i class="pi pi-download" />
-              </a>
-            </template>
-          </div>
-        </div>
-      </div>
+              <template v-else>
+                <a
+                  :href="itemsPreviewUrl(currentRoot!, data.path)"
+                  target="_blank"
+                  rel="noopener"
+                  class="btn-download"
+                  title="预览"
+                >
+                  <i class="pi pi-eye" aria-hidden="true" />
+                </a>
+                <a
+                  :href="itemsContentUrl(currentRoot!, data.path)"
+                  :download="data.name"
+                  class="btn-download"
+                  title="下载"
+                >
+                  <i class="pi pi-download" aria-hidden="true" />
+                </a>
+              </template>
+            </div>
+          </template>
+        </Column>
+      </DataTable>
     </div>
 
     <Dialog
@@ -278,6 +296,8 @@ import { useRoute, useRouter } from 'vue-router'
 import Breadcrumb from 'primevue/breadcrumb'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
+import Column from 'primevue/column'
+import DataTable from 'primevue/datatable'
 import Dialog from 'primevue/dialog'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
@@ -440,6 +460,16 @@ function formatSize(bytes: number): string {
   if (bytes < 1024) return bytes + ' B'
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+}
+
+/** 目录行与文件行区分光标样式（目录行可点击进入子路径） */
+function fileRowClass(data: DirEntry) {
+  return data.is_dir ? 'share-row-dir' : 'share-row-file'
+}
+
+/** 表格行点击打开子目录；操作列在模板中用 @click.stop 避免触发行导航 */
+function onFileRowClick(e: { data: DirEntry }) {
+  if (e.data.is_dir) navigate(e.data.path)
 }
 
 async function loadRoots() {
@@ -1015,43 +1045,49 @@ onMounted(async () => {
   width: 100%;
 }
 
-.file-list {
+/* DataTable：嵌入内容卡片内，去掉表格外框与斑马纹冲突 */
+.share-file-table {
   padding: 0;
 }
 
-.file-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 3rem;
-  padding: 0.625rem 1rem;
-  border-bottom: 1px solid var(--p-surface-border);
-  cursor: pointer;
+:deep(.share-file-table.p-datatable) {
+  border: none;
+}
+
+:deep(.share-file-table .p-datatable-thead > tr > th) {
+  background: transparent;
+  color: var(--p-text-muted-color);
+  font-weight: 600;
+  font-size: 0.8rem;
+  border-color: var(--p-surface-border);
+}
+
+:deep(.share-file-table .p-datatable-tbody > tr > td) {
+  border-color: var(--p-surface-border);
   color: var(--p-text-color);
 }
 
-.file-item:last-child {
-  border-bottom: none;
+:deep(.share-file-table .p-datatable-tbody > tr.share-row-dir) {
+  cursor: pointer;
 }
 
-.file-item:hover {
-  background: var(--p-surface-hover);
+:deep(.share-file-table .p-datatable-tbody > tr.share-row-file) {
+  cursor: default;
 }
 
-.file-item-main {
-  flex: 1;
+.file-cell-main {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   min-width: 0;
 }
 
-.file-item-main > i {
+.file-cell-main > i {
   flex-shrink: 0;
   color: var(--p-text-muted-color);
 }
 
-.file-item-main .name {
+.file-cell-main .name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1059,10 +1095,13 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-.file-item-main .meta {
-  flex-shrink: 0;
+.share-col-size .meta {
   color: var(--p-text-muted-color);
   font-size: 0.85rem;
+}
+
+.share-empty-in-table {
+  padding: 2rem 1rem 2.25rem;
 }
 
 /* 操作列：固定宽度，图标垂直水平对齐 */
@@ -1073,10 +1112,6 @@ onMounted(async () => {
   gap: 0.125rem;
   width: 5.5rem;
   flex-shrink: 0;
-}
-
-.file-item-dir .file-item-actions {
-  width: 2.75rem;
 }
 
 .btn-download {
