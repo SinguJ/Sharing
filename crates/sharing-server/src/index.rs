@@ -24,7 +24,12 @@ pub struct IndexEntry {
 pub type DirIndex = HashMap<String, Vec<IndexEntry>>;
 
 /// 索引文件路径
+///
+/// 当环境变量 `SHARING_SERVER_INDEX_PATH` 存在时，优先使用该路径（供集成测试写入隔离的索引文件，避免污染用户缓存目录）。
 fn index_path() -> std::path::PathBuf {
+    if let Ok(p) = std::env::var("SHARING_SERVER_INDEX_PATH") {
+        return std::path::PathBuf::from(p);
+    }
     dirs::cache_dir()
         .or_else(|| Some(std::env::temp_dir()))
         .unwrap_or_else(|| std::path::PathBuf::from("."))
