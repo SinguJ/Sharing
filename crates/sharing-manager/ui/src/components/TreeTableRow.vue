@@ -4,6 +4,7 @@
  */
 import { computed } from 'vue'
 import Button from 'primevue/button'
+import Tag from 'primevue/tag'
 import type { TreeNode } from '@/types/config'
 import { isMountExpired } from '@/lib/vfsTree'
 import TreeTableRow from './TreeTableRow.vue'
@@ -72,11 +73,13 @@ function typeBadge(): string {
       @click.self="emit('selectPath', node.path)"
     >
       <span class="tree-table-label">
-        <span v-if="typeBadge()" class="tree-type-badge" :class="'tree-type-badge--' + node.type">{{
-          typeBadge()
-        }}</span>
+        <Tag
+          v-if="typeBadge()"
+          :value="typeBadge()"
+          :severity="node.type === 'vdir' ? 'secondary' : node.type === 'dir' ? 'success' : 'warn'"
+        />
         {{ icon(node) }} {{ node.name || node.id || node.path }}
-        <span v-if="node.accessCode" class="tree-access-icon" title="有访问码">🔒</span>
+        <i v-if="node.accessCode" class="pi pi-lock tree-access-icon" title="有访问码" aria-hidden="true" />
       </span>
       <span class="tree-table-actions" @click.stop>
         <Button

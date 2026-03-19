@@ -22,6 +22,8 @@ import TabPanels from 'primevue/tabpanels'
 import TabPanel from 'primevue/tabpanel'
 import TreeTable from 'primevue/treetable'
 import Tag from 'primevue/tag'
+import Toolbar from 'primevue/toolbar'
+import SelectButton from 'primevue/selectbutton'
 import Fieldset from 'primevue/fieldset'
 import Toast from 'primevue/toast'
 import DatePicker from 'primevue/datepicker'
@@ -757,13 +759,17 @@ function onPermsStub(): void {
     <ConfirmDialog />
     <!-- 主界面 -->
     <div v-show="currentView === 'main'">
-      <header class="manager-header">
-        <div>
-          <h1 style="margin: 0">Sharing 管理</h1>
-          <p class="manager-subtitle">局域网文件共享</p>
-        </div>
-        <Button icon="pi pi-cog" text rounded aria-label="设置" @click="goSettings" />
-      </header>
+      <Toolbar class="manager-header">
+        <template #start>
+          <div>
+            <h1 style="margin: 0">Sharing 管理</h1>
+            <p class="manager-subtitle">局域网文件共享</p>
+          </div>
+        </template>
+        <template #end>
+          <Button icon="pi pi-cog" text rounded aria-label="设置" @click="goSettings" />
+        </template>
+      </Toolbar>
 
       <Panel header="服务状态" class="mb-3 manager-panel service-status-panel">
         <div class="service-status-shell">
@@ -890,26 +896,26 @@ function onPermsStub(): void {
                         class="main-vfs-name-cell"
                         :class="{ 'main-vfs-name-cell--expired': node.data?.expired }"
                       >
-                        <span
+                        <Tag
                           v-if="node.data?.domainType === 'root'"
-                          class="tree-type-badge tree-type-badge--root"
-                          >根</span
-                        >
-                        <span
+                          value="根"
+                          severity="info"
+                        />
+                        <Tag
                           v-else-if="node.data?.domainType === 'vdir'"
-                          class="tree-type-badge tree-type-badge--vdir"
-                          >虚拟</span
-                        >
-                        <span
+                          value="虚拟"
+                          severity="secondary"
+                        />
+                        <Tag
                           v-else-if="node.data?.domainType === 'dir'"
-                          class="tree-type-badge tree-type-badge--dir"
-                          >目录</span
-                        >
-                        <span
+                          value="目录"
+                          severity="success"
+                        />
+                        <Tag
                           v-else-if="node.data?.domainType === 'file'"
-                          class="tree-type-badge tree-type-badge--file"
-                          >文件</span
-                        >
+                          value="文件"
+                          severity="warn"
+                        />
                         <span class="main-vfs-name-cell__text">{{ node.label }}</span>
                         <i
                           v-if="node.data?.accessCode"
@@ -952,29 +958,26 @@ function onPermsStub(): void {
 
     <!-- 设置 -->
     <div v-show="currentView === 'settings'">
-      <header class="manager-header">
-        <div>
+      <Toolbar class="manager-header">
+        <template #start>
           <Button label="← 返回" text @click="backFromSettings" />
           <h1 style="margin: 0.5rem 0 0">设置</h1>
-        </div>
-      </header>
+        </template>
+      </Toolbar>
 
       <div class="settings-layout">
         <div class="flex flex-column gap-2">
-          <Button
-            label="服务"
-            :severity="settingsPanel === 'service' ? undefined : 'secondary'"
-            @click="switchSettingsPanel('service')"
-          />
-          <Button
-            label="虚拟文件系统"
-            :severity="settingsPanel === 'vfs' ? undefined : 'secondary'"
-            @click="switchSettingsPanel('vfs')"
-          />
-          <Button
-            label="缓存"
-            :severity="settingsPanel === 'cache' ? undefined : 'secondary'"
-            @click="switchSettingsPanel('cache')"
+          <SelectButton
+            :model-value="settingsPanel"
+            :options="[
+              { label: '服务', value: 'service' },
+              { label: '虚拟文件系统', value: 'vfs' },
+              { label: '缓存', value: 'cache' },
+            ]"
+            option-label="label"
+            option-value="value"
+            class="w-full flex flex-column"
+            @update:model-value="(v) => switchSettingsPanel(v as SettingsPanelId)"
           />
         </div>
 
@@ -1066,16 +1069,18 @@ function onPermsStub(): void {
     <!-- VFS 详情 -->
     <div v-show="currentView === 'vfsDetail'">
       <template v-if="treeForDetail">
-      <header class="manager-header">
-        <div class="flex flex-column gap-2" style="flex: 1; min-width: 0">
-          <Button label="← 返回" text @click="closeVfsDetail" />
-          <div class="flex align-items-center gap-2 flex-wrap">
-            <span class="font-mono text-sm">{{ vfsDetailTitle }}</span>
-            <InputText v-model="vfsDetailNameModel" class="flex-1" style="min-width: 12rem" @blur="onVfsDetailNameBlur" />
-            <Button icon="pi pi-trash" text rounded severity="secondary" title="移除已过期挂载" @click="clearExpiredMounts" />
+      <Toolbar class="manager-header">
+        <template #start>
+          <div class="flex flex-column gap-2" style="flex: 1; min-width: 0">
+            <Button label="← 返回" text @click="closeVfsDetail" />
+            <div class="flex align-items-center gap-2 flex-wrap">
+              <span class="font-mono text-sm">{{ vfsDetailTitle }}</span>
+              <InputText v-model="vfsDetailNameModel" class="flex-1" style="min-width: 12rem" @blur="onVfsDetailNameBlur" />
+              <Button icon="pi pi-trash" text rounded severity="secondary" title="移除已过期挂载" @click="clearExpiredMounts" />
+            </div>
           </div>
-        </div>
-      </header>
+        </template>
+      </Toolbar>
 
       <Card>
         <template #title>文件树</template>
