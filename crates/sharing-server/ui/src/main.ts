@@ -22,3 +22,5 @@ app.use(PrimeVue, {
 })
 app.use(router)
 app.mount('#app')
+// 与 share-base.css 中 body.share-page 规则配合，确保渐变背景与 min-height 生效（不依赖 :has 的浏览器支持）
+document.body.classList.add('share-page')
