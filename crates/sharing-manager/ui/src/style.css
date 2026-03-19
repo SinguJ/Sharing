@@ -503,6 +503,13 @@ body {
   width: 30%;
 }
 
+.vfs-detail-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
 .vfs-detail-name-cell {
   display: inline-flex;
   align-items: center;
@@ -592,12 +599,6 @@ body {
 
 .vfs-perms-section--span2 {
   grid-column: 1 / -1;
-}
-
-.vfs-perms-inline-2 {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
 }
 
 .vfs-perms-inline-v {
