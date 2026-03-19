@@ -641,6 +641,29 @@ async fn get_items_preview_ok_for_whitelisted_ext() {
         .and_then(|h| h.to_str().ok())
         .unwrap();
     assert!(disp.starts_with("inline"));
+    assert_eq!(
+        headers
+            .get("X-Preview-Strategy")
+            .and_then(|h| h.to_str().ok()),
+        Some("passthrough")
+    );
+}
+
+/// GET preview：mode=adapt 尚未实现 → 501
+#[tokio::test]
+async fn get_items_preview_mode_adapt_not_implemented() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_file_under(&tmp, "data/p.txt", b"text");
+    let vfs = single_mount_vfs(&tmp, "/", "data", perms_all_file_ops(), None);
+    let app = router(config_with_vfs(vfs));
+    let uri = format!(
+        "/api/roots/{}/items/preview?path=/p.txt&mode=adapt",
+        TEST_ROOT_ID
+    );
+    let (status, bytes, _) = oneshot_request(app, Method::GET, &uri, &[], Body::empty()).await;
+    assert_eq!(status, 501);
+    let v = body_json(&bytes);
+    assert!(v["error"].as_str().unwrap().contains("尚未实现"));
 }
 
 /// GET preview：扩展名不在白名单 → 403

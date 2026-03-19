@@ -11,6 +11,7 @@ use axum::{
 };
 use serde::Deserialize;
 use std::path::Path as StdPath;
+use tokio_util::io::ReaderStream;
 
 use crate::handlers::{check_access_code, resolve_root_path, ServerState};
 use crate::vfs::{
@@ -18,10 +19,33 @@ use crate::vfs::{
 };
 use crate::zip_handler;
 
+/// 响应头：标明预览响应是直通原文件还是经服务端适配（转码/解码等）
+pub const X_PREVIEW_STRATEGY: &str = "X-Preview-Strategy";
+
 /// Items 查询参数
 #[derive(Debug, Deserialize)]
 pub struct ItemsQuery {
     pub path: Option<String>,
+}
+
+/// GET `/items/preview` 专用查询：`path` 与可选 `mode`（默认直通字节流）
+#[derive(Debug, Deserialize)]
+pub struct PreviewQuery {
+    pub path: Option<String>,
+    /// `passthrough`（默认）：原样传输；`adapt`：预留服务端转码/解码，未实现时返回 501
+    #[serde(default)]
+    pub mode: PreviewMode,
+}
+
+/// 预览模式：与查询参数 `mode` 小写字符串对应
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PreviewMode {
+    /// 在线预览的数据传输：inline + 原始字节（或流式等价）
+    #[default]
+    Passthrough,
+    /// 服务端将前端不友好的格式转为可展示流（当前未实现）
+    Adapt,
 }
 
 /// PATCH 查询参数（from, to, overwrite?）
@@ -769,12 +793,17 @@ pub async fn get_items_content(
     }
 }
 
-/// GET /api/roots/{root}/items/preview - 预览（inline）
+/// GET /api/roots/{root}/items/preview — 在线预览数据接口
+///
+/// - 与 [`get_items_content`] 区分：本接口为 **inline** 呈现，校验 `preview` + `preview_extensions`；
+///   content 为 **attachment** 下载，校验 `download`。
+/// - 默认 **`mode=passthrough`**：不做内容变换，以流式 Body 传输原始文件字节（降低大文件内存占用）。
+/// - **`mode=adapt`**：预留服务端解码/转码；当前未实现时返回 **501**。
 pub async fn get_items_preview(
     State(state): State<ServerState>,
     Path(root): Path<String>,
     headers: HeaderMap,
-    Query(query): Query<ItemsQuery>,
+    Query(query): Query<PreviewQuery>,
 ) -> Response {
     let path = normalize_path(&query.path.unwrap_or_default());
     if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
@@ -797,26 +826,42 @@ pub async fn get_items_preview(
         return json_err(StatusCode::FORBIDDEN, "该文件类型不允许预览");
     }
 
+    if query.mode == PreviewMode::Adapt {
+        return json_err(
+            StatusCode::NOT_IMPLEMENTED,
+            "服务端预览适配（转码/解码）尚未实现，请省略 mode 或使用 mode=passthrough",
+        );
+    }
+
     let mime = mime_guess::from_path(&full_path)
         .first_raw()
         .unwrap_or("text/plain");
 
-    match tokio::fs::read(&full_path).await {
-        Ok(data) => {
-            let mut res = Response::new(Body::from(data));
-            res.headers_mut().insert(
-                header::CONTENT_TYPE,
-                mime.parse()
-                    .unwrap_or_else(|_| "text/plain".parse().unwrap()),
-            );
-            res.headers_mut().insert(
-                header::CONTENT_DISPOSITION,
-                format!("inline; filename=\"{}\"", filename)
-                    .parse()
-                    .unwrap(),
-            );
-            res
-        }
-        Err(_) => json_err(StatusCode::INTERNAL_SERVER_ERROR, "无法读取文件"),
+    let meta = match tokio::fs::metadata(&full_path).await {
+        Ok(m) => m,
+        Err(_) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, "无法读取文件"),
+    };
+    let file = match tokio::fs::File::open(&full_path).await {
+        Ok(f) => f,
+        Err(_) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, "无法读取文件"),
+    };
+    let stream = ReaderStream::new(file);
+    let mut res = Response::new(Body::from_stream(stream));
+    res.headers_mut().insert(
+        header::CONTENT_TYPE,
+        mime.parse()
+            .unwrap_or_else(|_| "text/plain".parse().unwrap()),
+    );
+    res.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        format!("inline; filename=\"{}\"", filename)
+            .parse()
+            .unwrap(),
+    );
+    res.headers_mut()
+        .insert(X_PREVIEW_STRATEGY, "passthrough".parse().unwrap());
+    if let Ok(v) = meta.len().to_string().parse() {
+        res.headers_mut().insert(header::CONTENT_LENGTH, v);
     }
+    res
 }
