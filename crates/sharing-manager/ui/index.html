@@ -76,13 +76,6 @@
                 <input type="number" id="config-port" placeholder="8080" min="1" max="65535">
               </div>
             </div>
-            <div class="form-group">
-              <label class="checkbox-label">
-                <input type="checkbox" id="config-allow-hidden">
-                显示隐藏文件
-              </label>
-            </div>
-            <button id="btn-save" type="button">保存配置</button>
           </section>
         </div>
 
@@ -95,7 +88,7 @@
                 创建
               </button>
             </div>
-            <p class="hint">点击列表项进入管理，每个 VFS 对应一个共享根（如 v:0、v:1）</p>
+            <p class="hint">双击列表项或点击齿轮进入管理，每个 VFS 对应一个共享根（如 v:0、v:1）</p>
             <div class="vfs-table-wrap vfs-table-wrap-tall">
               <table class="vfs-table">
                 <thead>
@@ -129,10 +122,17 @@
     <header class="main-header">
       <div class="header-left">
         <button id="btn-vfs-back" type="button" class="btn-text">← 返回</button>
-        <input type="text" id="vfs-detail-name" class="vfs-name-input vfs-name-input-wide" placeholder="虚拟文件系统名称">
-        <button id="btn-vfs-clear-expired" type="button" class="btn-icon" title="移除所有已过期挂载点">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
+        <div class="vfs-detail-info-panel">
+          <div class="vfs-detail-info-row">
+            <span id="vfs-detail-id" class="vfs-detail-id"></span>
+            <input type="text" id="vfs-detail-name" class="vfs-name-input vfs-name-input-wide" placeholder="虚拟文件系统名称">
+          </div>
+          <div class="vfs-detail-toolbar-row">
+            <button id="btn-vfs-clear-expired" type="button" class="btn-icon" title="移除所有已过期挂载点">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+          </div>
+        </div>
       </div>
     </header>
     <section class="card">
@@ -179,7 +179,7 @@
           <label>访问码</label>
           <input type="text" id="node-config-access" placeholder="可选">
         </div>
-        <div class="form-group">
+        <div class="form-group" id="node-config-expires-group">
           <label>有效时间</label>
           <input type="datetime-local" id="node-config-expires" placeholder="可选">
         </div>

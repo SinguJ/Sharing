@@ -45,12 +45,11 @@ fn cache_key(root: &str, path: &str) -> String {
     format!("{:x}", hasher.finish())
 }
 
-/// 递归将目录写入 ZipWriter
+/// 递归将目录写入 ZipWriter，隐藏文件（以 . 开头）不包含
 fn add_dir_to_zip<W: Write + std::io::Seek>(
     zw: &mut ZipWriter<W>,
     dir_path: &Path,
     prefix: &str,
-    allow_hidden: bool,
 ) -> std::io::Result<u64> {
     let mut total_size: u64 = 0;
     let options = FileOptions::default()
@@ -82,11 +81,9 @@ fn add_dir_to_zip<W: Write + std::io::Seek>(
             };
             zw.add_directory(dir_name, options)?;
         } else {
-            if !allow_hidden {
-                let parts: Vec<_> = name_str.split('/').collect();
-                if parts.iter().any(|p| p.starts_with('.')) {
-                    continue;
-                }
+            let parts: Vec<_> = name_str.split('/').collect();
+            if parts.iter().any(|p| p.starts_with('.')) {
+                continue;
             }
             zw.start_file(full_name, options)?;
             let mut f = std::fs::File::open(path)?;
@@ -98,15 +95,10 @@ fn add_dir_to_zip<W: Write + std::io::Seek>(
 }
 
 /// 构建目录 ZIP 到指定路径，返回生成的 zip 文件大小
-fn build_zip(
-    dir_path: &Path,
-    out_path: &Path,
-    archive_name: &str,
-    allow_hidden: bool,
-) -> std::io::Result<u64> {
+fn build_zip(dir_path: &Path, out_path: &Path, archive_name: &str) -> std::io::Result<u64> {
     let file = std::fs::File::create(out_path)?;
     let mut zw = ZipWriter::new(file);
-    add_dir_to_zip(&mut zw, dir_path, archive_name, allow_hidden)?;
+    add_dir_to_zip(&mut zw, dir_path, archive_name)?;
     zw.finish()?;
     Ok(std::fs::metadata(out_path)?.len())
 }
@@ -178,7 +170,6 @@ pub async fn serve_zip(
         let cache_dir = cache_dir.clone();
         let archive_name = archive_name.clone();
         let key = key.clone();
-        let allow_hidden = state.config.server.allow_hidden;
         move || {
             std::fs::create_dir_all(&cache_dir).ok();
             let use_cache = cache_path.exists();
@@ -186,7 +177,7 @@ pub async fn serve_zip(
                 cache_path.clone()
             } else {
                 let temp_path = cache_dir.join(format!("{}.tmp", key));
-                match build_zip(&full_path, &temp_path, &archive_name, allow_hidden) {
+                match build_zip(&full_path, &temp_path, &archive_name) {
                     Ok(size) => {
                         if size < CACHE_THRESHOLD {
                             let _ = std::fs::rename(&temp_path, &cache_path);

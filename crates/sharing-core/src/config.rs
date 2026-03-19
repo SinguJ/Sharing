@@ -177,9 +177,6 @@ pub struct ServerConfig {
     /// 监听端口
     #[serde(default = "default_port")]
     pub port: u16,
-    /// 是否显示隐藏文件
-    #[serde(default)]
-    pub allow_hidden: bool,
     /// 最大上传大小（MB），0 表示无限制
     #[serde(default)]
     pub max_upload_size_mb: u64,
@@ -223,7 +220,6 @@ impl Default for ServerConfig {
         Self {
             host: default_host(),
             port: default_port(),
-            allow_hidden: false,
             max_upload_size_mb: 0,
         }
     }

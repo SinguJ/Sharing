@@ -64,12 +64,8 @@ pub fn get_vfs<'a>(config: &'a Config, root: &str) -> Option<&'a VirtualFileSyst
 }
 
 /// 目录列表：合并精确挂载的实体内容与子挂载的虚拟子目录
-pub fn list_dir(
-    config: &Config,
-    root: &str,
-    path: &str,
-    allow_hidden: bool,
-) -> Option<Vec<ListEntry>> {
+/// 隐藏文件（以 . 开头）不展示
+pub fn list_dir(config: &Config, root: &str, path: &str) -> Option<Vec<ListEntry>> {
     let vfs = get_vfs(config, root)?;
     let path_norm = normalize_virtual_path(path);
     let path_prefix = if path_norm == "/" {
@@ -93,7 +89,7 @@ pub fn list_dir(
         if let Ok(rd) = std::fs::read_dir(&mount.real_path) {
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
-                if !allow_hidden && name.starts_with('.') {
+                if name.starts_with('.') {
                     continue;
                 }
                 if names.contains(&name) {
@@ -277,7 +273,7 @@ pub fn is_virtual_dir(config: &Config, root: &str, path: &str) -> bool {
     if resolve_path(config, root, path).is_some() {
         return false;
     }
-    list_dir(config, root, path, true)
+    list_dir(config, root, path)
         .map(|e| !e.is_empty())
         .unwrap_or(false)
 }

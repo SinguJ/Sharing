@@ -34,16 +34,16 @@ fn index_path() -> std::path::PathBuf {
 
 /// 根据当前配置构建索引
 /// 遍历所有 VFS 的启用的挂载，将虚拟路径下的文件加入索引
+/// 隐藏文件（以 . 开头）不纳入索引
 pub fn build_index(config: &Config) -> Result<(), String> {
     let mut index = DirIndex::new();
-    let allow_hidden = config.server.allow_hidden;
 
     for vfs in &config.virtual_file_systems {
         for mount in vfs.mounts.iter().filter(|m| {
             m.enabled && !vfs::mount_expired(m.expires_at.as_ref()) && m.real_path.is_dir()
         }) {
             let virtual_prefix = normalize_virtual_path(&mount.virtual_path);
-            let entries = walk_dir_to_entries(&mount.real_path, &virtual_prefix, allow_hidden);
+            let entries = walk_dir_to_entries(&mount.real_path, &virtual_prefix);
             let list = index.entry(vfs.id.clone()).or_default();
             list.extend(entries);
         }
@@ -73,16 +73,13 @@ fn normalize_virtual_path(v: &str) -> String {
     }
 }
 
-fn walk_dir_to_entries(
-    root: &std::path::Path,
-    virtual_prefix: &str,
-    allow_hidden: bool,
-) -> Vec<IndexEntry> {
+/// 遍历目录生成索引条目，隐藏文件（以 . 开头）不纳入
+fn walk_dir_to_entries(root: &std::path::Path, virtual_prefix: &str) -> Vec<IndexEntry> {
     let mut entries = Vec::new();
     for e in WalkDir::new(root)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| allow_hidden || !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(Result::ok)
     {
         let full = e.path();

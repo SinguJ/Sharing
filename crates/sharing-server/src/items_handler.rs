@@ -74,9 +74,7 @@ pub async fn get_items(
         return *resp;
     }
 
-    let allow_hidden = state.config.server.allow_hidden;
-
-    if let Some(entries) = vfs_list_dir(&state.config, &root, &path, allow_hidden) {
+    if let Some(entries) = vfs_list_dir(&state.config, &root, &path) {
         let dir_entries: Vec<serde_json::Value> = entries
             .into_iter()
             .map(|e| {

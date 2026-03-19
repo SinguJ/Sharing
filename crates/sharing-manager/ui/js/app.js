@@ -101,14 +101,20 @@ function defaultPerms() {
 let permsEditVfsIndex = -1;
 let permsEditMountIndex = -1;
 
-/** 节点配置弹窗：当前编辑的 vfsIndex, mountIndex */
+/** 节点配置弹窗：当前编辑的 vfsIndex, mountIndex；或虚拟目录模式 (mode='vdir', path) */
 let nodeConfigVfsIndex = -1;
 let nodeConfigMountIndex = -1;
+/** 配置弹窗模式：'mount' 挂载节点 | 'vdir' 纯虚拟目录 */
+let nodeConfigMode = 'mount';
+/** 虚拟目录配置模式下编辑的路径 */
+let vdirConfigPath = '';
 
-/** 打开节点配置弹窗 */
+/** 打开节点配置弹窗（挂载节点） */
 function openNodeConfigModal(vfsIndex, mountIndex, path) {
+  nodeConfigMode = 'mount';
   nodeConfigVfsIndex = vfsIndex;
   nodeConfigMountIndex = mountIndex;
+  vdirConfigPath = '';
   const vfs = virtualFileSystems[vfsIndex];
   const mount = vfs?.mounts?.[mountIndex];
   if (!mount) return;
@@ -124,6 +130,7 @@ function openNodeConfigModal(vfsIndex, mountIndex, path) {
   document.getElementById('node-config-expires').value = mount.expires_at ? mount.expires_at.slice(0, 16) : '';
   document.getElementById('node-config-path').textContent = mount.real_path || '';
   document.getElementById('node-config-path-group').style.display = 'block';
+  document.getElementById('node-config-expires-group').style.display = 'block';
   document.getElementById('node-config-id-hint').textContent = '';
   document.getElementById('node-config-name-hint').textContent = '';
   document.getElementById('node-config-overlay').style.display = 'flex';
@@ -145,7 +152,47 @@ function openNodeConfigModal(vfsIndex, mountIndex, path) {
   updateHints();
 }
 
-/** 保存节点配置 */
+/** 打开虚拟目录配置弹窗（纯虚拟目录，无挂载） */
+function openVirtualDirConfigModal(vfsIndex, path) {
+  nodeConfigMode = 'vdir';
+  nodeConfigVfsIndex = vfsIndex;
+  nodeConfigMountIndex = -1;
+  vdirConfigPath = (path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+  const vfs = virtualFileSystems[vfsIndex];
+  const vdir = (vfs.virtual_dirs || []).find((vd) => {
+    const p = (vd.path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+    return p === vdirConfigPath;
+  });
+  if (!vdir) return;
+
+  const segs = vdirConfigPath === '/' ? [] : vdirConfigPath.slice(1).split('/');
+  const id = segs.pop() || '';
+  document.getElementById('node-config-id').value = vdir.id || id;
+  document.getElementById('node-config-name').value = vdir.name || id;
+  document.getElementById('node-config-access').value = vdir.access_code || '';
+  document.getElementById('node-config-path-group').style.display = 'none';
+  document.getElementById('node-config-expires-group').style.display = 'none';
+  document.getElementById('node-config-id-hint').textContent = '';
+  document.getElementById('node-config-name-hint').textContent = '';
+  document.getElementById('node-config-overlay').style.display = 'flex';
+
+  const idEl = document.getElementById('node-config-id');
+  const nameEl = document.getElementById('node-config-name');
+  const idHint = document.getElementById('node-config-id-hint');
+  const nameHint = document.getElementById('node-config-name-hint');
+  function updateHints() {
+    const idVal = idEl.value.trim();
+    const nameVal = nameEl.value.trim();
+    nameHint.textContent = !nameVal && idVal ? '将显示: ' + idVal : '';
+    nameHint.className = 'hint' + (!nameVal && idVal ? ' placeholder' : '');
+    idHint.textContent = !idVal && nameVal ? '将使用: ' + nameVal : '';
+    idHint.className = 'hint' + (!idVal && nameVal ? ' placeholder' : '');
+  }
+  idEl.oninput = nameEl.oninput = updateHints;
+  updateHints();
+}
+
+/** 保存节点配置（挂载节点） */
 function saveNodeConfig() {
   if (nodeConfigVfsIndex < 0 || nodeConfigMountIndex < 0) return;
   const vfs = virtualFileSystems[nodeConfigVfsIndex];
@@ -172,6 +219,66 @@ function saveNodeConfig() {
   document.getElementById('node-config-overlay').style.display = 'none';
   nodeConfigVfsIndex = -1;
   nodeConfigMountIndex = -1;
+  saveConfigSilent();
+  renderVfsDetailMounts();
+  renderVfsList();
+  renderMainVfsPlaceholder();
+}
+
+/** 保存虚拟目录配置 */
+function saveVirtualDirConfig() {
+  if (nodeConfigVfsIndex < 0 || !vdirConfigPath) return;
+  const vfs = virtualFileSystems[nodeConfigVfsIndex];
+  const vdirIndex = (vfs.virtual_dirs || []).findIndex((vd) => {
+    const p = (vd.path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+    return p === vdirConfigPath;
+  });
+  if (vdirIndex < 0) return;
+
+  const idVal = document.getElementById('node-config-id').value.trim();
+  const nameVal = document.getElementById('node-config-name').value.trim();
+  const segs = vdirConfigPath === '/' ? [] : vdirConfigPath.slice(1).split('/');
+  const oldId = segs.pop() || '';
+  const id = (idVal || nameVal || oldId).replace(/[/\\]/g, '_');
+  const parentPath = segs.length ? '/' + segs.join('/') : '/';
+  const newPath = parentPath === '/' ? '/' + id : parentPath + '/' + id;
+
+  /* 若 ID 变化，需校验同级唯一并更新路径及其子路径 */
+  if (newPath !== vdirConfigPath) {
+    const siblings = (vfs.virtual_dirs || []).filter((vd) => {
+      const p = (vd.path || '/').replace(/\/+/g, '/');
+      const pp = p === '/' ? '' : p.replace(/\/$/, '').replace(/\/[^/]+$/, '');
+      return (parentPath === '/' ? '' : parentPath.replace(/\/$/, '')) === pp;
+    });
+    if (siblings.some((vd) => ((vd.id || vd.path.split('/').pop()) === id))) {
+      alert('同级已存在相同 ID');
+      return;
+    }
+    /* 更新该 vdir 及其所有子孙的 path */
+    const oldPrefix = vdirConfigPath === '/' ? '/' : vdirConfigPath + '/';
+    vfs.virtual_dirs = (vfs.virtual_dirs || []).map((vd) => {
+      const p = (vd.path || '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+      if (p === vdirConfigPath) {
+        return { ...vd, path: newPath, id, name: nameVal || id, access_code: document.getElementById('node-config-access').value.trim() || null };
+      }
+      if (p.startsWith(oldPrefix)) {
+        const rest = p.slice(oldPrefix.length);
+        return { ...vd, path: (newPath === '/' ? '' : newPath) + '/' + rest };
+      }
+      return vd;
+    });
+  } else {
+    vfs.virtual_dirs[vdirIndex] = {
+      ...vfs.virtual_dirs[vdirIndex],
+      name: nameVal || id,
+      access_code: document.getElementById('node-config-access').value.trim() || null,
+    };
+  }
+
+  document.getElementById('node-config-overlay').style.display = 'none';
+  nodeConfigVfsIndex = -1;
+  vdirConfigPath = '';
+  saveConfigSilent();
   renderVfsDetailMounts();
   renderVfsList();
   renderMainVfsPlaceholder();
@@ -237,6 +344,7 @@ function savePermsFromModal() {
   document.getElementById('perms-overlay').style.display = 'none';
   permsEditVfsIndex = -1;
   permsEditMountIndex = -1;
+  saveConfigSilent();
 }
 
 function closePermsModal(save) {
@@ -437,12 +545,18 @@ function renderVfsList() {
       <td>${escapeHtml(vfsId)}</td>
       <td>${escapeHtml(vfs.name || '未命名')}</td>
       <td>${mountCount}</td>
-      <td class="vfs-table-actions-col"><button type="button" class="btn-icon btn-small vfs-list-remove" data-vfs-index="${vfsIndex}" title="删除">${ICONS.trash}</button></td>
+      <td class="vfs-table-actions-col"><button type="button" class="btn-icon btn-small vfs-list-settings" data-vfs-index="${vfsIndex}" title="设置">${ICONS.gear}</button><button type="button" class="btn-icon btn-small vfs-list-remove" data-vfs-index="${vfsIndex}" title="删除">${ICONS.trash}</button></td>
     `;
-    tr.addEventListener('click', (e) => {
-      if (!e.target.closest('.vfs-list-remove')) openVfsDetail(vfsIndex);
+    tr.addEventListener('dblclick', (e) => {
+      if (!e.target.closest('button')) openVfsDetail(vfsIndex);
     });
     tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('.vfs-list-settings').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openVfsDetail(parseInt(btn.dataset.vfsIndex, 10));
+    });
   });
   tbody.querySelectorAll('.vfs-list-remove').forEach((btn) => {
     btn.addEventListener('click', (e) => {
@@ -463,6 +577,7 @@ function openVfsDetail(vfsIndex) {
   currentEditingVfsIndex = vfsIndex;
   selectedTreePath = '/';
   const vfs = virtualFileSystems[vfsIndex];
+  document.getElementById('vfs-detail-id').textContent = vfs.id || `v:${vfsIndex}`;
   document.getElementById('vfs-detail-name').value = vfs.name || '';
   renderVfsDetailMounts();
   showView('view-vfs-detail');
@@ -489,7 +604,10 @@ function buildPathToMountIndex(mounts) {
   return map;
 }
 
-/** 递归渲染 VFS 管理界面的 TreeTable 节点 */
+/**
+ * 递归渲染 VFS 管理界面的 TreeTable 节点
+ * 按钮顺序统一为：子目录、挂载、权限、设置、删除
+ */
 function renderVfsTreeTableNode(node, depth, pathToMount, vfsIndex) {
   const indent = 20 * depth;
   const icon = node.type === 'dir' ? '📁' : node.type === 'file' ? '📄' : '📂';
@@ -497,43 +615,48 @@ function renderVfsTreeTableNode(node, depth, pathToMount, vfsIndex) {
   const mountIndex = pathToMount.get(node.path);
   const hasMount = mountIndex >= 0;
   const expired = isMountExpired(node.expiresAt);
+  const typeClass = node.type === 'vdir' ? ' tree-table-row--vdir' : node.type === 'dir' ? ' tree-table-row--dir' : node.type === 'file' ? ' tree-table-row--file' : '';
+  const typeBadge = node.type === 'vdir' ? '<span class="tree-type-badge tree-type-badge--vdir">虚拟目录</span> ' : node.type === 'dir' ? '<span class="tree-type-badge tree-type-badge--dir">文件夹挂载</span> ' : node.type === 'file' ? '<span class="tree-type-badge tree-type-badge--file">文件挂载</span> ' : '';
   const row = document.createElement('div');
-  row.className = 'tree-table-row' + (selectedTreePath === node.path ? ' selected' : '') + (hasMount ? ' has-mount' : '') + (expired ? ' expired' : '');
+  row.className = 'tree-table-row' + typeClass + (selectedTreePath === node.path ? ' selected' : '') + (hasMount ? ' has-mount' : '') + (expired ? ' expired' : '');
   row.dataset.path = node.path;
+  row.dataset.nodeType = node.type || 'unknown';
   row.style.paddingLeft = indent + 'px';
   if (expired) row.title = '已过期未启用';
 
   let actions = '';
   if (node.type !== 'root') {
-    if (hasMount) {
-      actions = '<button type="button" class="btn-icon btn-small tree-node-config" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" data-path="' + escapeHtml(node.path) + '" title="设置">' + ICONS.gear + '</button> ' +
-        '<button type="button" class="btn-icon btn-small btn-perms" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="权限">' + ICONS.shield + '</button> ';
-    }
-    /* 虚拟目录与目录型挂载点下可继续建子目录或挂载 */
     const canNest = node.type === 'vdir' || node.type === 'dir';
+
+    /* 1. 子目录：仅 vdir / dir 可建子目录 */
     if (canNest) {
-      actions +=
-        '<button type="button" class="btn-icon btn-small tree-add-vdir" data-vfs-index="' +
-        vfsIndex +
-        '" data-parent-path="' +
-        escapeHtml(node.path) +
-        '" title="子目录">' +
-        ICONS.folderPlus +
-        '</button> ' +
-        '<button type="button" class="btn-icon btn-small tree-add-mount" data-vfs-index="' +
-        vfsIndex +
-        '" data-parent-path="' +
-        escapeHtml(node.path) +
-        '" title="挂载">' +
-        ICONS.mountTarget +
-        '</button> ';
+      actions += '<button type="button" class="btn-icon btn-small tree-add-vdir" data-vfs-index="' + vfsIndex + '" data-parent-path="' + escapeHtml(node.path) + '" title="子目录">' + ICONS.folderPlus + '</button> ';
     }
+    /* 2. 挂载：仅 vdir / dir 可挂载 */
+    if (canNest) {
+      actions += '<button type="button" class="btn-icon btn-small tree-add-mount" data-vfs-index="' + vfsIndex + '" data-parent-path="' + escapeHtml(node.path) + '" title="挂载">' + ICONS.mountTarget + '</button> ';
+    }
+    /* 3. 权限：有挂载时打开权限弹窗；纯 vdir 为占位（提示无权限可配） */
+    if (hasMount) {
+      actions += '<button type="button" class="btn-icon btn-small btn-perms" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" title="权限">' + ICONS.shield + '</button> ';
+    } else if (node.type === 'vdir') {
+      actions += '<button type="button" class="btn-icon btn-small tree-perms-stub" title="该节点尚未挂载，无可配置文件系统权限">' + ICONS.shield + '</button> ';
+    }
+    /* 4. 设置：有挂载用挂载配置；纯 vdir 用虚拟目录配置 */
+    if (hasMount) {
+      actions += '<button type="button" class="btn-icon btn-small tree-node-config" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" data-path="' + escapeHtml(node.path) + '" title="设置">' + ICONS.gear + '</button> ';
+    } else if (node.type === 'vdir') {
+      actions += '<button type="button" class="btn-icon btn-small tree-vdir-config" data-vfs-index="' + vfsIndex + '" data-path="' + escapeHtml(node.path) + '" title="设置">' + ICONS.gear + '</button> ';
+    } else {
+      actions += '<button type="button" class="btn-icon btn-small tree-node-config" data-vfs-index="' + vfsIndex + '" data-mount-index="' + mountIndex + '" data-path="' + escapeHtml(node.path) + '" title="设置">' + ICONS.gear + '</button> ';
+    }
+    /* 5. 删除 */
     actions += '<button type="button" class="btn-icon btn-small tree-node-remove" data-path="' + escapeHtml(node.path) + '" title="删除">' + ICONS.trash + '</button>';
   }
 
   const accessIcon = node.accessCode ? '<span class="tree-access-icon" title="访问码: ' + escapeHtml(node.accessCode) + '" aria-label="有访问码">🔒</span>' : '';
   const realPathTip = node.realPath ? ' title="真实路径: ' + escapeHtml(String(node.realPath)) + '"' : '';
-  row.innerHTML = '<span class="tree-table-label"' + realPathTip + '>' + icon + ' ' + escapeHtml(label) + accessIcon + '</span>' +
+  row.innerHTML = '<span class="tree-table-label"' + realPathTip + '>' + typeBadge + icon + ' ' + escapeHtml(label) + accessIcon + '</span>' +
     '<span class="tree-table-actions">' + actions + '</span>';
 
   return row;
@@ -557,8 +680,9 @@ function renderVfsDetailMounts() {
   function appendNode(node, depth) {
     if (node.type === 'root') {
       const rootRow = document.createElement('div');
-      rootRow.className = 'tree-table-row root-row' + (selectedTreePath === '/' ? ' selected' : '');
+      rootRow.className = 'tree-table-row root-row tree-table-row--root' + (selectedTreePath === '/' ? ' selected' : '');
       rootRow.dataset.path = '/';
+      rootRow.dataset.nodeType = 'root';
       const rootActions =
         '<button type="button" class="btn-icon btn-small tree-add-vdir" data-vfs-index="' +
         vi +
@@ -616,6 +740,18 @@ function renderVfsDetailMounts() {
       openNodeConfigModal(parseInt(btn.dataset.vfsIndex, 10), parseInt(btn.dataset.mountIndex, 10), btn.dataset.path);
     });
   });
+  container.querySelectorAll('.tree-vdir-config').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openVirtualDirConfigModal(parseInt(btn.dataset.vfsIndex, 10), btn.dataset.path);
+    });
+  });
+  container.querySelectorAll('.tree-perms-stub').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      alert('该节点尚未挂载，无可配置文件系统权限');
+    });
+  });
   container.querySelectorAll('.btn-perms').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -670,7 +806,6 @@ async function loadConfig() {
     const config = await invoke('get_config');
     document.getElementById('config-host').value = config.server?.host ?? '0.0.0.0';
     document.getElementById('config-port').value = config.server?.port ?? 8080;
-    document.getElementById('config-allow-hidden').checked = config.server?.allow_hidden ?? false;
 
     virtualFileSystems = (config.virtual_file_systems ?? []).map((vfs, i) => {
       let vdirs = (vfs.virtual_dirs || []).map((vd) => ({
@@ -705,56 +840,15 @@ async function loadConfig() {
   }
 }
 
-/** 保存配置 */
-async function saveConfig() {
-  const invoke = getInvoke();
-  if (!invoke) return;
-
-  const host = document.getElementById('config-host').value.trim() || '0.0.0.0';
-  const port = parseInt(document.getElementById('config-port').value, 10) || 8080;
-  const allowHidden = document.getElementById('config-allow-hidden').checked;
-
-  const config = {
-    virtual_file_systems: virtualFileSystems.map((vfs, i) => ({
-      id: vfs.id || `v:${i}`,
-      name: vfs.name || '未命名',
-      access_code: vfs.access_code || null,
-      virtual_dirs: (vfs.virtual_dirs || []).length ? vfs.virtual_dirs : [{ path: '/', id: '', name: '/', access_code: null }],
-      mounts: vfs.mounts.map((m) => ({
-        virtual_path: m.virtual_path || '/',
-        real_path: m.real_path,
-        real_is_file: !!m.real_is_file,
-        name: m.name || null,
-        enabled: m.enabled !== false,
-        access_code: m.access_code || null,
-        expires_at: m.expires_at || null,
-        permissions: m.permissions ? { ...defaultPerms(), ...m.permissions } : defaultPerms(),
-      })),
-    })),
-    server: {
-      host,
-      port,
-      allow_hidden: allowHidden,
-      max_upload_size_mb: 0,
-    },
-    access: { require_password: false, password_hash: null },
-  };
-
-  try {
-    await invoke('save_config', { config });
-    alert('配置已保存');
-  } catch (e) {
-    alert('保存失败: ' + String(e));
-  }
-}
-
-/** 静默保存配置（不弹提示，用于失焦自动保存） */
+/**
+ * 静默保存配置（不弹提示）
+ * 触发时机：监听地址/端口失焦、从服务面板切换至其他面板、设置页返回主界面时
+ */
 async function saveConfigSilent() {
   const invoke = getInvoke();
   if (!invoke) return;
   const host = document.getElementById('config-host')?.value?.trim() || '0.0.0.0';
   const port = parseInt(document.getElementById('config-port')?.value, 10) || 8080;
-  const allowHidden = document.getElementById('config-allow-hidden')?.checked ?? false;
   const config = {
     virtual_file_systems: virtualFileSystems.map((vfs, i) => ({
       id: vfs.id || `v:${i}`,
@@ -772,7 +866,7 @@ async function saveConfigSilent() {
         permissions: m.permissions ? { ...defaultPerms(), ...m.permissions } : defaultPerms(),
       })),
     })),
-    server: { host, port, allow_hidden: allowHidden, max_upload_size_mb: 0 },
+    server: { host, port, max_upload_size_mb: 0 },
     access: { require_password: false, password_hash: null },
   };
   try {
@@ -933,6 +1027,7 @@ function clearExpiredMounts() {
   });
   const removed = before - vfs.mounts.length;
   if (removed > 0) {
+    saveConfigSilent();
     renderVfsDetailMounts();
     renderVfsList();
     alert(`已移除 ${removed} 个到期挂载点`);
@@ -1040,8 +1135,16 @@ function showView(viewId) {
   document.getElementById('view-vfs-detail').style.display = viewId === 'view-vfs-detail' ? '' : 'none';
 }
 
+/** 当前激活的设置面板 ID */
+let activeSettingsPanel = 'service';
+
 /** 切换到指定设置面板 */
 function showSettingsPanel(panelId) {
+  const prevPanel = activeSettingsPanel;
+  if (prevPanel === 'service' && panelId !== 'service') {
+    saveConfigSilent();
+  }
+  activeSettingsPanel = panelId;
   document.querySelectorAll('.settings-panel').forEach((p) => p.classList.remove('active'));
   document.querySelectorAll('.settings-menu-item').forEach((b) => b.classList.remove('active'));
   const panel = document.getElementById('panel-' + panelId);
@@ -1059,7 +1162,10 @@ document.addEventListener('DOMContentLoaded', () => {
     showView('view-settings');
     showSettingsPanel('service');
   });
-  document.getElementById('btn-back').addEventListener('click', () => showView('view-main'));
+  document.getElementById('btn-back').addEventListener('click', () => {
+    if (activeSettingsPanel === 'service') saveConfigSilent();
+    showView('view-main');
+  });
   document.querySelectorAll('.settings-menu-item').forEach((btn) => {
     btn.addEventListener('click', () => showSettingsPanel(btn.dataset.panel));
   });
@@ -1089,8 +1195,13 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('node-config-overlay').style.display = 'none';
     nodeConfigVfsIndex = -1;
     nodeConfigMountIndex = -1;
+    nodeConfigMode = 'mount';
+    vdirConfigPath = '';
   });
-  document.getElementById('node-config-save').addEventListener('click', saveNodeConfig);
+  document.getElementById('node-config-save').addEventListener('click', () => {
+    if (nodeConfigMode === 'vdir') saveVirtualDirConfig();
+    else saveNodeConfig();
+  });
   document.getElementById('node-config-browse').addEventListener('click', async () => {
     if (nodeConfigMountIndex < 0 || nodeConfigVfsIndex < 0) return;
     await browseMount(nodeConfigVfsIndex, nodeConfigMountIndex);
@@ -1122,8 +1233,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  document.getElementById('config-host').addEventListener('blur', saveConfigSilent);
+  document.getElementById('config-port').addEventListener('blur', saveConfigSilent);
   document.getElementById('btn-refresh').addEventListener('click', refreshStatus);
-  document.getElementById('btn-save').addEventListener('click', saveConfig);
   document.getElementById('btn-start').addEventListener('click', startServer);
   document.getElementById('btn-stop').addEventListener('click', stopServer);
   document.getElementById('btn-copy')?.addEventListener('click', copyShareUrl);
