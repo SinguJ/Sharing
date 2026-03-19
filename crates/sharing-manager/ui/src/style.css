@@ -1,7 +1,7 @@
 /**
  * 管理端全局样式：在 PrimeVue 之上做布局与树形表格的少量定制
  */
-/* 与 .sharing-app-dark 暗色主题一致，原生控件（如 datetime-local）跟随深色 */
+/* 与 .sharing-app-dark 暗色主题一致 */
 :root {
   color-scheme: dark;
 }
@@ -56,28 +56,6 @@ body {
   margin: 0;
   font-size: 0.8rem;
   color: var(--p-text-muted-color);
-}
-
-.service-status-pill {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  padding: 0.35rem 0.75rem;
-  border-radius: 999px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  border: 1px solid var(--p-content-border-color);
-}
-
-.service-status-pill--on {
-  border-color: var(--p-green-400, #4ade80);
-  color: var(--p-green-200, #bbf7d0);
-  background: rgba(74, 222, 128, 0.12);
-}
-
-.service-status-pill--off {
-  color: var(--p-text-muted-color);
-  background: var(--p-surface-800, rgba(255, 255, 255, 0.04));
 }
 
 .service-status-metrics {

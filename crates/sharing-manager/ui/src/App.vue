@@ -21,6 +21,8 @@ import Tab from 'primevue/tab'
 import TabPanels from 'primevue/tabpanels'
 import TabPanel from 'primevue/tabpanel'
 import TreeTable from 'primevue/treetable'
+import Tag from 'primevue/tag'
+import Fieldset from 'primevue/fieldset'
 import Toast from 'primevue/toast'
 import DatePicker from 'primevue/datepicker'
 import ConfirmDialog from 'primevue/confirmdialog'
@@ -767,14 +769,10 @@ function onPermsStub(): void {
         <div class="service-status-shell">
           <div class="service-status-top">
             <div class="service-status-top__intro">
-              <span
-                class="service-status-pill"
-                :class="
-                  statusRunning ? 'service-status-pill--on' : 'service-status-pill--off'
-                "
-              >
-                {{ statusText }}
-              </span>
+              <Tag
+                :severity="statusRunning ? 'success' : 'secondary'"
+                :value="statusText"
+              />
               <p class="service-status-top__hint">本机与局域网访问信息</p>
             </div>
             <div class="service-status-toolbar">
@@ -1182,8 +1180,7 @@ function onPermsStub(): void {
     <!-- 权限 -->
     <Dialog v-model:visible="permsVisible" header="权限配置" modal style="width: min(36rem, 96vw)">
       <div class="flex flex-column gap-3 text-sm">
-        <div>
-          <strong class="block mb-2">基本权限</strong>
+        <Fieldset legend="基本权限" class="mb-0">
           <div class="flex flex-column gap-2">
             <label class="flex align-items-center gap-2">
               <Checkbox v-model="permsForm.download" binary /> 文件下载
@@ -1195,9 +1192,8 @@ function onPermsStub(): void {
               <Checkbox v-model="permsForm.preview" binary /> 预览
             </label>
           </div>
-        </div>
-        <div>
-          <strong class="block mb-2">写入权限</strong>
+        </Fieldset>
+        <Fieldset legend="写入权限" class="mb-0">
           <div class="flex flex-column gap-2">
             <label class="flex align-items-center gap-2"><Checkbox v-model="permsForm.upload" binary /> 文件上传</label>
             <label class="flex align-items-center gap-2"><Checkbox v-model="permsForm.dir_upload" binary /> 目录上传</label>
@@ -1205,27 +1201,23 @@ function onPermsStub(): void {
             <label class="flex align-items-center gap-2"><Checkbox v-model="permsForm.rename" binary /> 重命名</label>
             <label class="flex align-items-center gap-2"><Checkbox v-model="permsForm.move" binary /> 移动</label>
           </div>
-        </div>
-        <div>
-          <strong class="block mb-2">上传限制</strong>
+        </Fieldset>
+        <Fieldset legend="上传限制" class="mb-0">
           <InputNumber v-model="permsForm.upload_max_file_mb" class="w-full mb-2" placeholder="单文件最大 MB" :min="0" />
           <InputText v-model="permUploadAllowedStr" class="w-full mb-2" placeholder="上传白名单，逗号分隔" />
           <InputText v-model="permUploadDeniedStr" class="w-full" placeholder="上传黑名单" />
-        </div>
-        <div>
-          <strong class="block mb-2">下载限制</strong>
+        </Fieldset>
+        <Fieldset legend="下载限制" class="mb-0">
           <InputText v-model="permDownloadAllowedStr" class="w-full mb-2" placeholder="下载白名单" />
           <InputText v-model="permDownloadDeniedStr" class="w-full" placeholder="下载黑名单" />
-        </div>
-        <div>
-          <strong class="block mb-2">目录下载限制</strong>
+        </Fieldset>
+        <Fieldset legend="目录下载限制" class="mb-0">
           <InputNumber v-model="permsForm.dir_download_max_files" class="w-full mb-2" :min="0" placeholder="最大文件数" />
           <InputNumber v-model="permsForm.dir_download_max_size_mb" class="w-full" :min="0" placeholder="最大总大小 MB" />
-        </div>
-        <div>
-          <strong class="block mb-2">预览扩展名</strong>
+        </Fieldset>
+        <Fieldset legend="预览扩展名" class="mb-0">
           <InputText v-model="permPreviewExtStr" class="w-full" placeholder="逗号分隔" />
-        </div>
+        </Fieldset>
       </div>
       <template #footer>
         <Button label="取消" text @click="permsVisible = false" />
