@@ -7,6 +7,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-shell'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
+import Panel from 'primevue/panel'
+import ToggleButton from 'primevue/togglebutton'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -44,6 +46,8 @@ const statusRunning = ref(false)
 const localIp = ref('-')
 const serverAddr = ref('-')
 const shareUrl = ref('')
+/** 启停切换进行中，防止连点与 Toggle 与后端状态短暂不一致 */
+const serviceActionBusy = ref(false)
 const mainVfsTab = ref(0)
 const currentEditingVfsIndex = ref(-1)
 const selectedTreePath = ref('/')
@@ -551,23 +555,27 @@ async function removeTreeNode(path: string): Promise<void> {
   await saveConfigSilent()
 }
 
-async function startServer(): Promise<void> {
+/**
+ * 服务开关：由 ToggleButton 触发，完成后 refreshStatus 与 statusRunning 对齐。
+ * 运行中（true）表示用户希望保持运行；切换为 false 时停止服务。
+ */
+async function onServiceToggle(next: boolean): Promise<void> {
+  if (serviceActionBusy.value) return
+  if (next === statusRunning.value) return
+  serviceActionBusy.value = true
   try {
-    const addr = await invoke<string>('start_server')
-    alert('服务已启动: ' + addr)
+    if (next) {
+      const addr = await invoke<string>('start_server')
+      alert('服务已启动: ' + addr)
+    } else {
+      await invoke('stop_server')
+      alert('已发送停止命令')
+    }
     await refreshStatus()
   } catch (e) {
-    alert('启动失败: ' + String(e))
-  }
-}
-
-async function stopServer(): Promise<void> {
-  try {
-    await invoke('stop_server')
-    alert('已发送停止命令')
-    await refreshStatus()
-  } catch (e) {
-    alert('停止失败: ' + String(e))
+    alert('操作失败: ' + String(e))
+  } finally {
+    serviceActionBusy.value = false
   }
 }
 
@@ -673,50 +681,110 @@ function onPermsStub(): void {
         <Button icon="pi pi-cog" text rounded aria-label="设置" @click="goSettings" />
       </header>
 
-      <Card class="mb-3">
-        <template #title>服务状态</template>
-        <template #content>
-          <p>状态: {{ statusText }}</p>
-          <p>本机 IP: {{ localIp }}</p>
-          <p>
-            访问地址: {{ serverAddr }}
-            <Button label="复制" size="small" text class="ml-2" @click="copyShareUrl" />
-            <Button label="打开" size="small" text @click="openShareUrl" />
-          </p>
-          <p v-if="shareUrl">分享链接: <code>{{ shareUrl }}</code></p>
-          <div class="flex flex-wrap gap-2 mt-3">
-            <Button label="启动服务" :disabled="statusRunning" @click="startServer" />
-            <Button label="停止服务" :disabled="!statusRunning" severity="secondary" @click="stopServer" />
-            <Button label="刷新状态" severity="secondary" text @click="refreshStatus" />
-            <Button label="清除缓存" size="small" text @click="clearZipCache" />
+      <Panel header="服务状态" class="mb-3 manager-panel">
+        <div class="service-status-grid">
+          <dl class="service-status-dl">
+            <div class="service-status-dl__row">
+              <dt>状态</dt>
+              <dd>{{ statusText }}</dd>
+            </div>
+            <div class="service-status-dl__row">
+              <dt>本机 IP</dt>
+              <dd class="font-mono">{{ localIp }}</dd>
+            </div>
+            <div class="service-status-dl__row">
+              <dt>访问地址</dt>
+              <dd class="service-status-dl__addr">
+                <span class="service-status-dl__addr-text font-mono">{{ serverAddr }}</span>
+                <span class="service-status-dl__addr-actions">
+                  <Button
+                    icon="pi pi-copy"
+                    rounded
+                    text
+                    severity="secondary"
+                    class="service-status-icon-btn"
+                    :disabled="!shareUrl"
+                    aria-label="复制分享链接"
+                    title="复制分享链接"
+                    @click="copyShareUrl"
+                  />
+                  <Button
+                    icon="pi pi-external-link"
+                    rounded
+                    text
+                    severity="secondary"
+                    class="service-status-icon-btn"
+                    :disabled="!shareUrl"
+                    aria-label="在浏览器中打开分享页"
+                    title="在浏览器中打开分享页"
+                    @click="openShareUrl"
+                  />
+                </span>
+              </dd>
+            </div>
+            <div v-if="shareUrl" class="service-status-dl__row service-status-dl__row--share">
+              <dt>分享链接</dt>
+              <dd><code class="service-status-share-code">{{ shareUrl }}</code></dd>
+            </div>
+          </dl>
+          <div class="service-status-toolbar">
+            <!-- 运行中：success 语义；已停止：secondary 轮廓，与下方两个 outlined 按钮同一高度档位 -->
+            <ToggleButton
+              :model-value="statusRunning"
+              class="manager-service-toggle"
+              :disabled="serviceActionBusy"
+              on-label="运行中"
+              off-label="已停止"
+              on-icon="pi pi-check"
+              off-icon="pi pi-power-off"
+              :aria-label="statusRunning ? '点击停止服务' : '点击启动服务'"
+              @update:model-value="onServiceToggle"
+            />
+            <Button
+              icon="pi pi-refresh"
+              label="刷新状态"
+              outlined
+              severity="secondary"
+              class="manager-toolbar-secondary-btn"
+              :disabled="serviceActionBusy"
+              aria-label="刷新状态"
+              @click="refreshStatus"
+            />
+            <Button
+              icon="pi pi-trash"
+              label="清除缓存"
+              outlined
+              severity="secondary"
+              class="manager-toolbar-secondary-btn"
+              :disabled="serviceActionBusy"
+              aria-label="清除 ZIP 缓存"
+              @click="clearZipCache"
+            />
           </div>
-        </template>
-      </Card>
+        </div>
+      </Panel>
 
-      <Card>
-        <template #title>虚拟文件系统</template>
-        <template #content>
-          <p v-if="virtualFileSystems.length === 0" class="text-surface-500">
-            暂无虚拟文件系统，请前往设置中添加。
-          </p>
-          <template v-else>
-            <div class="vfs-tabs">
-              <Button
-                v-for="(v, i) in virtualFileSystems"
-                :key="v.id"
-                :label="v.name || v.id"
-                size="small"
-                :severity="mainVfsTab === i ? undefined : 'secondary'"
-                @click="mainVfsTab = i"
-              />
-            </div>
-            <div v-if="mainTree && mainTree.children.length" class="vfs-tree">
-              <MainTreeRow :node="mainTree" />
-            </div>
-            <p v-else class="text-surface-500">该 VFS 暂无挂载，请前往设置中添加。</p>
-          </template>
+      <Panel header="虚拟文件系统" class="manager-panel">
+        <p v-if="virtualFileSystems.length === 0" class="text-surface-500">
+          暂无虚拟文件系统，请前往设置中添加。
+        </p>
+        <template v-else>
+          <div class="vfs-tabs">
+            <Button
+              v-for="(v, i) in virtualFileSystems"
+              :key="v.id"
+              :label="v.name || v.id"
+              size="small"
+              :severity="mainVfsTab === i ? undefined : 'secondary'"
+              @click="mainVfsTab = i"
+            />
+          </div>
+          <div v-if="mainTree && mainTree.children.length" class="vfs-tree">
+            <MainTreeRow :node="mainTree" />
+          </div>
+          <p v-else class="text-surface-500">该 VFS 暂无挂载，请前往设置中添加。</p>
         </template>
-      </Card>
+      </Panel>
     </div>
 
     <!-- 设置 -->
@@ -817,7 +885,15 @@ function onPermsStub(): void {
               <p class="text-sm text-surface-600">
                 目录打包下载时，总大小 &lt; 1GB 的 ZIP 会暂存于本地缓存目录。清除后不影响已有文件。
               </p>
-              <Button label="清除缓存" class="mt-3" @click="clearZipCache" />
+              <Button
+                icon="pi pi-trash"
+                label="清除缓存"
+                outlined
+                severity="secondary"
+                class="mt-3 manager-toolbar-secondary-btn"
+                aria-label="清除 ZIP 缓存"
+                @click="clearZipCache"
+              />
             </template>
           </Card>
         </div>

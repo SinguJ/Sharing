@@ -19,9 +19,121 @@ body {
 }
 
 .manager-container {
-  max-width: 960px;
+  max-width: min(72rem, 100%);
   margin: 0 auto;
   padding: 1rem 1.25rem 2rem;
+}
+
+/* 主界面 Panel 与内部服务状态栅格 */
+.manager-panel {
+  overflow: hidden;
+}
+
+.service-status-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1rem 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .service-status-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.service-status-dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.service-status-dl__row {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: 0.5rem 0.75rem;
+  align-items: baseline;
+  font-size: 0.9375rem;
+}
+
+.service-status-dl__row dt {
+  margin: 0;
+  color: var(--p-text-muted-color);
+  font-weight: 600;
+}
+
+.service-status-dl__row dd {
+  margin: 0;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.service-status-dl__addr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.service-status-dl__addr-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.service-status-dl__addr-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  flex-shrink: 0;
+}
+
+.service-status-icon-btn {
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+}
+
+.service-status-share-code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+  padding: 0.15rem 0.35rem;
+  border-radius: var(--p-content-border-radius);
+  background: var(--p-surface-100);
+}
+
+.service-status-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+@media (max-width: 720px) {
+  .service-status-toolbar {
+    justify-content: flex-start;
+  }
+}
+
+/* 与 ToggleButton 视觉档位对齐的次要操作（刷新 / 清除缓存） */
+.manager-toolbar-secondary-btn {
+  min-height: 2.5rem;
+}
+
+/* 运行中 success；已停止时保持轮廓按钮感，与 secondary outlined 一排协调 */
+.manager-service-toggle[data-p-checked='true'] {
+  background: var(--p-green-500, #22c55e);
+  border-color: var(--p-green-500, #22c55e);
+  color: #fff;
+}
+
+.manager-service-toggle[data-p-checked='false'] {
+  background: transparent;
+  border-color: var(--p-red-400, #f87171);
+  color: var(--p-red-500, #ef4444);
 }
 
 .manager-header {
