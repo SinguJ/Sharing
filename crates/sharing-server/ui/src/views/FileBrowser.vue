@@ -232,33 +232,40 @@
         >
           <template #body="{ data }">
             <div class="file-item-actions" @click.stop>
-              <a
+              <!-- 使用 Button as="a"：与全局 Button 样式一致，并保留 download / target 等原生链接语义 -->
+              <Button
                 v-if="data.is_dir"
+                as="a"
+                variant="text"
+                rounded
+                icon="pi pi-download"
                 :href="itemsContentUrl(currentRoot!, data.path)"
                 :download="data.name + '.zip'"
-                class="btn-download"
                 title="打包下载"
-              >
-                <i class="pi pi-download" aria-hidden="true" />
-              </a>
+                aria-label="打包下载"
+              />
               <template v-else>
-                <a
+                <Button
+                  as="a"
+                  variant="text"
+                  rounded
+                  icon="pi pi-eye"
                   :href="itemsPreviewUrl(currentRoot!, data.path)"
                   target="_blank"
                   rel="noopener"
-                  class="btn-download"
                   title="预览"
-                >
-                  <i class="pi pi-eye" aria-hidden="true" />
-                </a>
-                <a
+                  aria-label="预览"
+                />
+                <Button
+                  as="a"
+                  variant="text"
+                  rounded
+                  icon="pi pi-download"
                   :href="itemsContentUrl(currentRoot!, data.path)"
                   :download="data.name"
-                  class="btn-download"
                   title="下载"
-                >
-                  <i class="pi pi-download" aria-hidden="true" />
-                </a>
+                  aria-label="下载"
+                />
               </template>
             </div>
           </template>
@@ -1112,23 +1119,6 @@ onMounted(async () => {
   gap: 0.125rem;
   width: 5.5rem;
   flex-shrink: 0;
-}
-
-.btn-download {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  padding: 0;
-  color: var(--p-primary-color);
-  text-decoration: none;
-  border-radius: 8px;
-}
-
-.btn-download:hover {
-  background: var(--p-primary-color);
-  color: var(--p-primary-contrast-color);
 }
 
 /* ---------- 访问码对话框 ---------- */
