@@ -5,6 +5,7 @@
 import { computed } from 'vue'
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
+import ManagerPermSvg from '@/components/ManagerPermSvg.vue'
 import type { TreeNode } from '@/types/config'
 import { isMountExpired } from '@/lib/vfsTree'
 import TreeTableRow from './TreeTableRow.vue'
@@ -102,22 +103,28 @@ function typeBadge(): string {
         />
         <Button
           v-if="hasMount"
-          icon="pi pi-shield"
           text
           rounded
           severity="secondary"
           title="权限"
           @click="emit('openPerms', vfsIndex, mountIndex)"
-        />
+        >
+          <template #icon>
+            <ManagerPermSvg name="perm-shield" class="tree-table-perm-btn-icon" />
+          </template>
+        </Button>
         <Button
           v-else-if="node.type === 'vdir'"
-          icon="pi pi-shield"
           text
           rounded
           severity="secondary"
           title="该节点尚未挂载，无可配置文件系统权限"
           @click="emit('permsStub')"
-        />
+        >
+          <template #icon>
+            <ManagerPermSvg name="perm-shield" class="tree-table-perm-btn-icon" />
+          </template>
+        </Button>
         <Button
           v-if="hasMount"
           icon="pi pi-cog"
