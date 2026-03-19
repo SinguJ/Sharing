@@ -265,17 +265,6 @@
                   as="a"
                   variant="text"
                   rounded
-                  icon="pi pi-eye"
-                  :href="itemsPreviewUrl(effectiveRoot!, data.path)"
-                  target="_blank"
-                  rel="noopener"
-                  title="预览"
-                  aria-label="预览"
-                />
-                <Button
-                  as="a"
-                  variant="text"
-                  rounded
                   icon="pi pi-download"
                   :href="itemsContentUrl(effectiveRoot!, data.path)"
                   :download="data.name"
@@ -336,6 +325,7 @@ import Menubar from 'primevue/menubar'
 import Menu from 'primevue/menu'
 import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
+import { useToast } from 'primevue/usetoast'
 import type { MenuItem } from 'primevue/menuitem'
 import { isShareDarkMode, toggleShareDarkMode } from '../theme'
 import type { RootInfo, DirEntry } from '../api'
@@ -358,9 +348,11 @@ import {
   pathMatchSegments,
   rootAndVirtualFromSegments,
 } from '../shareUrl'
+import { isShareFilePreviewable } from '../sharePreviewFormats'
 
 const route = useRoute()
 const router = useRouter()
+const toast = useToast()
 
 const roots = ref<RootInfo[]>([])
 /** 目录打包下载进行中：记录 path，用于按钮 loading */
@@ -575,7 +567,8 @@ function fileRowClass(data: DirEntry) {
 }
 
 /**
- * 双击：「..」→ 根目录且多根时回枢纽选根页，否则进入上一级；目录→进入；文件→预览（扩展名策略在后续提交收紧）。
+ * 双击：「..」→ 根目录回枢纽选根页（多根）或停留由路由处理；目录→进入子路径；
+ * 文件→仅当扩展名在前端白名单内时打开预览，否则 Toast 提示不支持。
  */
 function onFileRowDblClick(e: { data: DirEntry }) {
   const row = e.data
@@ -589,7 +582,16 @@ function onFileRowDblClick(e: { data: DirEntry }) {
   }
   const er = effectiveRoot.value
   if (!er) return
-  window.open(itemsPreviewUrl(er, row.path), '_blank', 'noopener,noreferrer')
+  if (isShareFilePreviewable(row.name)) {
+    window.open(itemsPreviewUrl(er, row.path), '_blank', 'noopener,noreferrer')
+  } else {
+    toast.add({
+      severity: 'warn',
+      summary: '不支持在线预览',
+      detail: '该文件类型未列入可预览列表，请使用下载按钮获取文件。',
+      life: 4500,
+    })
+  }
 }
 
 /** 在虚拟根目录双击「..」：进入 /share 枢纽（多根显示选根卡片）；否则进入上一级路径 */

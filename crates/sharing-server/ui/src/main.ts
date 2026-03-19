@@ -4,6 +4,7 @@
  */
 import { createApp } from 'vue'
 import PrimeVue from 'primevue/config'
+import ToastService from 'primevue/toastservice'
 import App from './App.vue'
 import router from './router'
 import { SharingAura } from './sharingAuraPreset'
@@ -26,6 +27,8 @@ app.use(PrimeVue, {
     },
   },
 })
+// 全局 Toast 服务：与 App.vue 中 <Toast /> 成对使用
+app.use(ToastService)
 app.use(router)
 app.mount('#app')
 // 与 share-base.css 中 body.share-page 规则配合，确保渐变背景与 min-height 生效（不依赖 :has 的浏览器支持）
