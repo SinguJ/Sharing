@@ -129,7 +129,21 @@
             :home="breadcrumbHome"
             :model="breadcrumbItems"
             class="breadcrumb-root"
-          />
+          >
+            <!-- 自定义项：省略号「…」为纯文本，避免 <a href="#"> 可点或污染历史 -->
+            <template #item="{ item, label, props }">
+              <span
+                v-if="isBreadcrumbEllipsisItem(item)"
+                class="share-breadcrumb-ellipsis"
+                v-bind="props.label"
+                aria-hidden="true"
+                title="中间路径已省略，请通过首页或逐层「..」返回"
+              >{{ label }}</span>
+              <a v-else v-bind="props.action">
+                <span v-bind="props.label">{{ label }}</span>
+              </a>
+            </template>
+          </Breadcrumb>
         </div>
         <div class="toolbar-row controls-row">
           <div class="search-group">
@@ -567,21 +581,61 @@ const breadcrumbHome = computed(
   })
 )
 
-/** 面包屑除首页外的路径段：点击 command 跳转，避免错误使用 hash 内 path 导致一律回到 /share# */
+/**
+ * 路径段数不超过该值时面包屑全部展示（不插入省略项）。
+ * 过深时隐藏前缀，仅保留尾部若干段，避免一行被占满。
+ */
+const BREADCRUMB_SHOW_ALL_MAX = 6
+/** 折叠后至少保留的尾部路径段数（含当前目录名） */
+const BREADCRUMB_TAIL_MIN = 3
+/** 极深路径时多保留一段，便于在超长链中辨位 */
+const BREADCRUMB_TAIL_MAX = 4
+
+/**
+ * 根据总段数自适应尾部保留数量：中等深度用 TAIL_MIN，很深时用 TAIL_MAX。
+ */
+function breadcrumbTailSegmentCount(total: number): number {
+  if (total <= BREADCRUMB_SHOW_ALL_MAX) return total
+  if (total >= 18) return BREADCRUMB_TAIL_MAX
+  return BREADCRUMB_TAIL_MIN
+}
+
+/** 标记为省略占位项（模板中渲染为不可点击的 span） */
+function isBreadcrumbEllipsisItem(item: MenuItem): boolean {
+  return !!(item as MenuItem & { ellipsis?: boolean }).ellipsis
+}
+
+/** 面包屑除首页外的路径段；过深时形如 Home > … > 父 > 父 > 当前 */
 const breadcrumbItems = computed((): MenuItem[] => {
   const er = effectiveRoot.value
   if (!er) return []
   const vp = effectiveVirtualPath.value.replace(/^\/+/, '')
   const parts = vp ? vp.split('/').filter(Boolean) : []
-  const items: MenuItem[] = []
-  let acc = ''
-  for (const p of parts) {
-    acc += (acc ? '/' : '') + p
-    const segmentPath = '/' + acc
-    items.push({
-      label: p,
-      command: () => router.push({ path: buildShareBrowsePath(er, segmentPath) }),
-    })
+  if (parts.length === 0) return []
+
+  const mkItem = (endExclusive: number): MenuItem => {
+    const segmentPath = '/' + parts.slice(0, endExclusive).join('/')
+    return {
+      label: parts[endExclusive - 1],
+      command: () =>
+        router.push({ path: buildShareBrowsePath(er, segmentPath) }),
+    }
+  }
+
+  const tailN = breadcrumbTailSegmentCount(parts.length)
+  if (tailN >= parts.length) {
+    return parts.map((_, i) => mkItem(i + 1))
+  }
+
+  const items: MenuItem[] = [
+    {
+      label: '...',
+      ellipsis: true,
+    } as MenuItem & { ellipsis: boolean },
+  ]
+  const start = parts.length - tailN
+  for (let i = start; i < parts.length; i++) {
+    items.push(mkItem(i + 1))
   }
   return items
 })
@@ -1202,6 +1256,16 @@ onMounted(async () => {
 :deep(.breadcrumb-root .p-breadcrumb-separator),
 :deep(.breadcrumb-root .p-breadcrumb-separator-icon) {
   color: var(--p-text-muted-color);
+}
+
+/* 折叠后的省略段：非链接、弱化，提示不可点 */
+.share-breadcrumb-ellipsis {
+  color: var(--p-text-muted-color);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: none;
+  cursor: default;
+  padding: 0 0.1rem;
 }
 
 /* ---------- /share 枢纽：单根即将 replace 时的占位 ---------- */
