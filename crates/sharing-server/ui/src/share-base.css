@@ -21,6 +21,18 @@ html:has(#app > .share-app) body {
   }
 }
 
+/* 用户通过顶栏强制深色时，与系统偏好解耦（与 html.share-dark 同步） */
+html.share-dark body.share-page,
+html.share-dark html:has(#app > .share-app) body {
+  background: linear-gradient(135deg, #1a1b23 0%, #16171d 50%, #1e1a2e 100%);
+}
+
+/* 强制浅色：系统在深色但用户选了浅色时，覆盖上面的媒体查询 */
+html:not(.share-dark) body.share-page,
+html:not(.share-dark) html:has(#app > .share-app) body {
+  background: linear-gradient(135deg, #f8f9fc 0%, #eef1f7 50%, #f5f3ff 100%);
+}
+
 /* 共享页根容器：全宽居中，与 FileBrowser 内 max-width 协调（约 1140px 内容区） */
 #app > .share-app {
   width: 100%;

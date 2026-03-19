@@ -1,34 +1,100 @@
 <template>
   <div class="file-browser">
-    <!-- 顶栏：站点式标题区，与下方工具卡片分层 -->
-    <header class="page-header">
-      <h1 class="page-title">Sharing</h1>
-      <p class="page-subtitle">浏览、搜索与下载共享文件</p>
-    </header>
+    <!-- 顶栏：参考 PrimeVue Menubar — 左（图标/程序名/文件系统菜单）、中（当前根）、右（搜索/主题/下载） -->
+    <div class="top-menubar-shell surface-card">
+      <Menubar :model="[]" class="share-top-menubar">
+        <template #start>
+          <div class="top-menubar-start">
+            <!-- 应用图标：主色描边 + 浅色填充，与 Aura token 一致 -->
+            <svg
+              class="app-logo-svg"
+              width="32"
+              height="32"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 12c0-4 3-7 7-7h2c4 0 7 3 7 7s-3 7-7 7h-2c-4 0-7-3-7-7z"
+                stroke="var(--p-primary-color)"
+                stroke-width="1.75"
+                stroke-linejoin="round"
+                fill="color-mix(in srgb, var(--p-primary-color) 18%, transparent)"
+              />
+              <path
+                d="M9 12h6M12 9v6"
+                stroke="var(--p-text-color)"
+                stroke-width="1.75"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span class="app-brand-name">Sharing</span>
+            <Button
+              type="button"
+              label="文件系统"
+              icon="pi pi-server"
+              text
+              class="fs-menu-trigger"
+              :disabled="roots.length === 0"
+              @click="onFsMenuButtonClick"
+            />
+            <!-- 弹出层：列出全部根目录，当前项通过 styleClass 高亮 -->
+            <Menu ref="fsMenuRef" :model="fsMenuItems" popup />
+          </div>
+        </template>
+        <template #end>
+          <div class="top-menubar-end">
+            <IconField class="nav-search-field">
+              <InputIcon>
+                <i class="pi pi-search" />
+              </InputIcon>
+              <InputText
+                v-model="searchQuery"
+                placeholder="搜索文件名…"
+                class="nav-search-input"
+                @input="debouncedSearch"
+              />
+            </IconField>
+            <Button
+              type="button"
+              :icon="isDarkUi ? 'pi pi-sun' : 'pi pi-moon'"
+              text
+              rounded
+              class="nav-icon-btn"
+              :title="isDarkUi ? '切换为浅色' : '切换为深色'"
+              @click="onToggleTheme"
+            />
+            <Button
+              type="button"
+              icon="pi pi-download"
+              text
+              rounded
+              class="nav-icon-btn"
+              title="下载 Sharing 客户端"
+              :disabled="!showWantSharing"
+              @click="downloadSharing"
+            />
+          </div>
+        </template>
+      </Menubar>
+      <!-- 绝对居中展示当前文件系统名称，窄屏隐藏以免与两侧挤压 -->
+      <div class="top-menubar-center" aria-live="polite">
+        {{ currentRootDisplayName }}
+      </div>
+    </div>
 
-    <!-- 工具条卡片：面包屑单独一行，搜索与操作第二行（窄屏自动折行） -->
+    <!-- 工具条卡片：面包屑 + 扩展名筛选与上传/刷新（文件名搜索已移至顶栏） -->
     <section class="toolbar-panel surface-card">
       <div class="toolbar-row breadcrumb-row">
         <Breadcrumb :model="breadcrumbItems" class="breadcrumb-root" />
       </div>
       <div v-if="currentRoot" class="toolbar-row controls-row">
         <div class="search-group">
-          <!-- PrimeVue 4 推荐 IconField + InputIcon，避免旧版 p-input-icon-left 与主题错位 -->
-          <IconField class="search-field">
-            <InputIcon>
-              <i class="pi pi-search" />
-            </InputIcon>
-            <InputText
-              v-model="searchQuery"
-              placeholder="搜索文件名…"
-              class="search-input"
-              @input="debouncedSearch"
-            />
-          </IconField>
           <InputText
             v-model="searchExt"
             placeholder="扩展名，如 jpg,png"
-            class="ext-input"
+            class="ext-input ext-input--wide"
             @input="debouncedSearch"
           />
         </div>
@@ -62,14 +128,6 @@
             class="hidden-input"
             accept=".zip"
             @change="onDirSelected"
-          />
-          <Button
-            v-if="showWantSharing"
-            label="我也想要 Sharing"
-            icon="pi pi-download"
-            text
-            size="small"
-            @click="downloadSharing"
           />
           <Button
             icon="pi pi-refresh"
@@ -203,7 +261,11 @@ import Dialog from 'primevue/dialog'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
+import Menubar from 'primevue/menubar'
+import Menu from 'primevue/menu'
 import ProgressSpinner from 'primevue/progressspinner'
+import type { MenuItem } from 'primevue/menuitem'
+import { isShareDarkMode, toggleShareDarkMode } from '../theme'
 import type { RootInfo, DirEntry } from '../api'
 import {
   fetchRoots,
@@ -239,6 +301,50 @@ const uploading = ref(false)
 const searchQuery = ref('')
 const searchExt = ref('')
 let searchTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 文件系统下拉菜单实例（PrimeVue Menu popup） */
+const fsMenuRef = ref<InstanceType<typeof Menu> | null>(null)
+/** 顶栏主题图标状态：与 html.share-dark 同步 */
+const isDarkUi = ref(false)
+
+/**
+ * 当前选中的根目录在界面上的展示名称（用于顶栏居中）
+ * 无选中时提示用户选择，避免空白
+ */
+const currentRootDisplayName = computed(() => {
+  if (!currentRoot.value) return '未选择文件系统'
+  const hit = roots.value.find((x) => String(x.id ?? 'v:0') === currentRoot.value)
+  return hit?.name || currentRoot.value
+})
+
+/**
+ * 文件系统菜单项：一项对应一个 root；当前 root 附加 styleClass 供样式高亮
+ */
+const fsMenuItems = computed((): MenuItem[] =>
+  roots.value.map((r) => {
+    const id = String(r.id ?? 'v:0')
+    return {
+      label: r.name || `目录 ${id}`,
+      styleClass:
+        currentRoot.value === id ? 'share-fs-menu-item--active' : undefined,
+      command: () => {
+        selectRoot(id)
+        fsMenuRef.value?.hide()
+      },
+    }
+  })
+)
+
+/** 点击「文件系统」按钮时展开/收起弹出菜单 */
+function onFsMenuButtonClick(event: Event) {
+  fsMenuRef.value?.toggle(event)
+}
+
+/** 顶栏明暗切换：写入 localStorage 并刷新图标状态 */
+function onToggleTheme() {
+  toggleShareDarkMode()
+  isDarkUi.value = isShareDarkMode()
+}
 
 /** 防抖执行检索：有搜索词时调用 fetchSearch，否则恢复目录列表 */
 function debouncedSearch() {
@@ -508,6 +614,7 @@ watch(
 )
 
 onMounted(async () => {
+  isDarkUi.value = isShareDarkMode()
   await loadRoots()
   await initWantSharing()
   if (roots.value.length > 1) {
@@ -531,23 +638,95 @@ onMounted(async () => {
   box-sizing: border-box;
 }
 
-/* ---------- 顶栏标题 ---------- */
-.page-header {
+/* ---------- 顶栏 Menubar 容器：卡片包一层，内部 Menubar 去边框以免双层线框 ---------- */
+.top-menubar-shell {
+  position: relative;
   margin-bottom: 1.25rem;
+  padding: 0.2rem 0.35rem;
+  overflow: visible;
 }
 
-.page-title {
-  margin: 0;
-  font-size: 1.75rem;
+:deep(.share-top-menubar.p-menubar) {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding-inline: 0.25rem;
+}
+
+.top-menubar-start {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.app-logo-svg {
+  flex-shrink: 0;
+  display: block;
+}
+
+.app-brand-name {
   font-weight: 700;
+  font-size: 1.1rem;
   letter-spacing: -0.02em;
   color: var(--p-text-color);
+  white-space: nowrap;
 }
 
-.page-subtitle {
-  margin: 0.35rem 0 0;
+.fs-menu-trigger {
+  flex-shrink: 0;
+}
+
+.top-menubar-end {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.nav-search-field {
+  width: 10.5rem;
+  min-width: 7rem;
+  max-width: 14rem;
+}
+
+.nav-search-input {
+  width: 100%;
+}
+
+.nav-icon-btn {
+  flex-shrink: 0;
+}
+
+/* 顶栏正中：当前文件系统名称（与 Menubar 同行、绝对居中） */
+.top-menubar-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  font-weight: 600;
   font-size: 0.95rem;
-  color: var(--p-text-muted-color);
+  color: var(--p-text-color);
+  max-width: min(40vw, 260px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .top-menubar-center {
+    display: none;
+  }
+}
+
+/* 文件系统菜单：当前根目录条目高亮 */
+:deep(.share-fs-menu-item--active) {
+  background: var(--p-highlight-background);
+  color: var(--p-highlight-color);
+  font-weight: 600;
 }
 
 /* ---------- 通用表面卡片（工具条 / 目录选择 / 列表） ----------
@@ -572,6 +751,15 @@ onMounted(async () => {
       0 1px 0 rgba(255, 255, 255, 0.04) inset,
       0 8px 32px rgba(0, 0, 0, 0.5);
   }
+}
+
+/* 用户手动深色（html.share-dark）时与系统媒体查询等效，避免仅组件 token 变深、卡片仍浅 */
+:global(html.share-dark) .surface-card {
+  background: var(--p-surface-900);
+  border-color: var(--p-surface-700);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.04) inset,
+    0 8px 32px rgba(0, 0, 0, 0.5);
 }
 
 /* ---------- 工具条面板（与 .surface-card 同用） ---------- */
@@ -624,6 +812,12 @@ onMounted(async () => {
   flex: 1 1 160px;
   min-width: 140px;
   max-width: 260px;
+}
+
+/* 顶栏已收纳文件名搜索后，扩展名输入在工具条内可适当放宽 */
+.ext-input--wide {
+  max-width: 420px;
+  flex: 1 1 280px;
 }
 
 .toolbar-actions {
@@ -723,6 +917,16 @@ onMounted(async () => {
   }
 }
 
+:global(html.share-dark) .root-card {
+  background: var(--p-surface-800);
+  border-color: var(--p-surface-600);
+}
+
+:global(html.share-dark) .root-card:hover {
+  background: var(--p-surface-700);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
 .root-card-icon {
   font-size: 2.5rem;
   color: var(--p-primary-color);
@@ -781,6 +985,16 @@ onMounted(async () => {
   .error-icon {
     color: var(--p-red-400);
   }
+}
+
+:global(html.share-dark) .error {
+  background: color-mix(in srgb, var(--p-red-500) 14%, var(--p-surface-900));
+  color: var(--p-red-300);
+  border-color: color-mix(in srgb, var(--p-red-400) 35%, transparent);
+}
+
+:global(html.share-dark) .error-icon {
+  color: var(--p-red-400);
 }
 
 .file-list {
@@ -920,20 +1134,18 @@ onMounted(async () => {
 }
 
 @media (max-width: 640px) {
-  .page-title {
-    font-size: 1.5rem;
-  }
-
   .toolbar-panel {
     padding: 0.875rem 1rem;
   }
 
-  .search-field {
+  .nav-search-field {
+    width: 100%;
     max-width: none;
-    flex-basis: 100%;
+    flex: 1 1 100%;
   }
 
-  .ext-input {
+  .ext-input,
+  .ext-input--wide {
     max-width: none;
     flex-basis: 100%;
   }
