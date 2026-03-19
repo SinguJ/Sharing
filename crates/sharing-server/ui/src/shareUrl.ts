@@ -6,7 +6,9 @@
  */
 
 /**
- * 构建相对于 Vue Router base（/share/）的 location path，不含前导斜杠
+ * 构建 Vue Router 的 **绝对** location.path（相对当前 history base，如 /share/）
+ *
+ * 必须以 `/` 开头；若省略，router.push 会把返回值当成相对路径，在子目录里点「首页」会叠出 v:0/v:0/…
  *
  * @param root 如 v:0
  * @param virtualPath 虚拟绝对路径，如 /docs/guide 或 /
@@ -18,7 +20,8 @@ export function buildShareBrowsePath(root: string, virtualPath: string): string 
     .split('/')
     .filter(Boolean)
     .map((s) => encodeURIComponent(s))
-  return segs.length > 0 ? `${r}/${segs.join('/')}` : r
+  const tail = segs.length > 0 ? `${r}/${segs.join('/')}` : r
+  return `/${tail}`
 }
 
 /**
