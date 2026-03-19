@@ -104,6 +104,25 @@ export async function buildXAccessCodeHeader(
   return tokens.join(',')
 }
 
+/**
+ * 多级受保护挂载：每个挂载点可能对应不同访问码，须分别加密生成 token。
+ * resolveCode 返回 null/空则无法组头（由调用方退回无头请求以触发 403 弹窗）。
+ */
+export async function buildXAccessCodeHeaderPerMount(
+  protectedMountPaths: string[],
+  requestPath: string,
+  resolveCode: (mountPath: string) => string | null | undefined
+): Promise<string> {
+  if (protectedMountPaths.length === 0) return ''
+  const tokens: string[] = []
+  for (const mp of protectedMountPaths) {
+    const code = resolveCode(mp)?.trim()
+    if (!code) return ''
+    tokens.push(await encryptAccessToken(code, mp, requestPath))
+  }
+  return tokens.join(',')
+}
+
 /** 为 PATCH 生成 X-Access-Code 与 X-Access-Code-Target */
 export async function buildPatchAccessHeaders(
   accessCode: string,

@@ -11,7 +11,7 @@
 
 import {
   buildPatchAccessHeaders,
-  buildXAccessCodeHeader,
+  buildXAccessCodeHeaderPerMount,
 } from './accessCodeEncrypt'
 
 /**
@@ -63,6 +63,42 @@ export function setAccessCodeCookie(root: string, code: string) {
   document.cookie = `sharing_code_${safeRoot}=${encodeURIComponent(code)}; path=/; max-age=86400`
 }
 
+/** sessionStorage 键：按 root 存各挂载路径对应的访问码（支持多级不同密码） */
+const MOUNT_CODES_STORAGE_PREFIX = 'sharing_mount_codes_v1_'
+
+/** 读取已保存的「挂载虚拟路径 → 访问码」映射（仅当前标签页会话） */
+export function getMountAccessCodesMap(root: string): Record<string, string> {
+  if (typeof sessionStorage === 'undefined') return {}
+  try {
+    const raw = sessionStorage.getItem(
+      MOUNT_CODES_STORAGE_PREFIX + String(root).replace(/:/g, '_')
+    )
+    if (!raw) return {}
+    const j = JSON.parse(raw) as unknown
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return {}
+    return j as Record<string, string>
+  } catch {
+    return {}
+  }
+}
+
+/** 合并写入各挂载访问码（不清空未出现在 partial 中的已有键） */
+export function mergeMountAccessCodes(
+  root: string,
+  partial: Record<string, string>
+): void {
+  if (typeof sessionStorage === 'undefined') return
+  const cur = getMountAccessCodesMap(root)
+  const next = { ...cur }
+  for (const [k, v] of Object.entries(partial)) {
+    if (v.trim()) next[k] = v.trim()
+  }
+  sessionStorage.setItem(
+    MOUNT_CODES_STORAGE_PREFIX + String(root).replace(/:/g, '_'),
+    JSON.stringify(next)
+  )
+}
+
 /** 从 Cookie 读取访问码 */
 export function getAccessCodeFromCookie(root: string): string | null {
   const safeRoot = String(root).replace(':', '_')
@@ -101,8 +137,8 @@ export async function buildAccessHeaders(
   accessCode?: string | null,
   protectedPathsFrom403?: string[] | null
 ): Promise<Record<string, string>> {
-  const code = accessCode ?? getAccessCodeFromCookie(root)
-  if (!code) return {}
+  const single = accessCode ?? getAccessCodeFromCookie(root)
+  const byMount = getMountAccessCodesMap(root)
 
   const protectedPaths =
     protectedPathsFrom403 && protectedPathsFrom403.length > 0
@@ -110,7 +146,20 @@ export async function buildAccessHeaders(
       : await fetchProtectedMounts(root, path)
   if (protectedPaths.length === 0) return {}
 
-  const header = await buildXAccessCodeHeader(code, protectedPaths, path || '/')
+  /**
+   * 多级挂载：须为每个 protected 路径使用其对应访问码加密；
+   * 仅一层时允许用 Cookie/单次输入的单一密码兜底。
+   */
+  const header = await buildXAccessCodeHeaderPerMount(
+    protectedPaths,
+    path || '/',
+    (mp) => {
+      const fromMap = byMount[mp]?.trim()
+      if (fromMap) return fromMap
+      if (protectedPaths.length === 1 && single?.trim()) return single.trim()
+      return null
+    }
+  )
   if (!header) return {}
   return { 'X-Access-Code': header }
 }

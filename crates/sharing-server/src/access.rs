@@ -192,12 +192,15 @@ fn normalize_path(v: &str) -> String {
     }
 }
 
-fn forbidden_response() -> Response {
+/// 加密校验失败或未带凭证：附带 protected_mount_paths，便于前端继续展示多挂载输入框
+fn forbidden_access_response(config: &Config, root: &str, query_path: &str) -> Response {
+    let pm = vfs::collect_protected_mount_paths(config, root, query_path).unwrap_or_default();
     (
         StatusCode::FORBIDDEN,
         axum::Json(serde_json::json!({
             "error": "需要访问码或访问码错误",
             "require_code": true,
+            "protected_mount_paths": pm,
         })),
     )
         .into_response()
@@ -238,21 +241,29 @@ pub fn verify_access_encrypted(
     let tokens = parse_access_header(header_value);
 
     if tokens.len() != required.len() {
-        return Err(Box::new(forbidden_response()));
+        return Err(Box::new(forbidden_access_response(
+            config, root, path,
+        )));
     }
 
     let mut nonces = HashSet::new();
     for (i, (ct, nc)) in tokens.iter().enumerate() {
         if nonces.contains(nc) {
-            return Err(Box::new(forbidden_response()));
+            return Err(Box::new(forbidden_access_response(
+                config, root, path,
+            )));
         }
         nonces.insert(nc.clone());
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(Box::new(forbidden_response()));
+            return Err(Box::new(forbidden_access_response(
+                config, root, path,
+            )));
         }
         let possible = vec![required[i].clone()];
         if decrypt_and_verify(ct, nc, &path_norm, &possible).is_none() {
-            return Err(Box::new(forbidden_response()));
+            return Err(Box::new(forbidden_access_response(
+                config, root, path,
+            )));
         }
     }
 
@@ -283,34 +294,48 @@ pub fn verify_access_patch(
     let tokens_to = parse_access_header(header_to);
 
     if tokens_from.len() != required_from.len() || tokens_to.len() != required_to.len() {
-        return Err(Box::new(forbidden_response()));
+        return Err(Box::new(forbidden_access_response(
+            config, root, from_path,
+        )));
     }
 
     let mut all_nonces = HashSet::new();
     for (ct, nc) in &tokens_from {
         if !all_nonces.insert(nc.clone()) {
-            return Err(Box::new(forbidden_response()));
+            return Err(Box::new(forbidden_access_response(
+                config, root, from_path,
+            )));
         }
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(Box::new(forbidden_response()));
+            return Err(Box::new(forbidden_access_response(
+                config, root, from_path,
+            )));
         }
         let idx = tokens_from.iter().position(|(_, n)| n == nc).unwrap_or(0);
         let single = vec![required_from[idx].clone()];
         if decrypt_and_verify(ct, nc, &from_norm, &single).is_none() {
-            return Err(Box::new(forbidden_response()));
+            return Err(Box::new(forbidden_access_response(
+                config, root, from_path,
+            )));
         }
     }
     for (ct, nc) in &tokens_to {
         if !all_nonces.insert(nc.clone()) {
-            return Err(Box::new(forbidden_response()));
+            return Err(Box::new(forbidden_access_response(
+                config, root, to_path,
+            )));
         }
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(Box::new(forbidden_response()));
+            return Err(Box::new(forbidden_access_response(
+                config, root, to_path,
+            )));
         }
         let idx = tokens_to.iter().position(|(_, n)| n == nc).unwrap_or(0);
         let single = vec![required_to[idx].clone()];
         if decrypt_and_verify(ct, nc, &to_norm, &single).is_none() {
-            return Err(Box::new(forbidden_response()));
+            return Err(Box::new(forbidden_access_response(
+                config, root, to_path,
+            )));
         }
     }
 

@@ -288,16 +288,28 @@
       :closable="false"
     >
       <div class="dialog-body">
-        <p class="dialog-hint">该目录需要访问码才能访问，请输入：</p>
-        <InputText
-          v-model="accessCodeInput"
-          placeholder="访问码"
-          class="access-code-input"
-          @keyup.enter="submitAccessCode"
-        />
+        <p class="dialog-hint">
+          该路径上有一层或多层受保护目录时，请<strong>分别填写</strong>对应虚拟路径的访问码（与 Sharing
+          管理端各挂载配置一致）：
+        </p>
+        <div
+          v-for="mp in accessDialogPaths"
+          :key="mp"
+          class="access-code-field"
+        >
+          <label class="access-code-label">{{ mp }}</label>
+          <InputText
+            v-model="accessCodesByMount[mp]"
+            type="password"
+            placeholder="访问码"
+            class="access-code-input"
+            autocomplete="off"
+            @keyup.enter="submitAccessCode"
+          />
+        </div>
       </div>
       <template #footer>
-        <Button label="取消" text @click="accessCodeVisible = false" />
+        <Button label="取消" text @click="cancelAccessCodeDialog" />
         <Button label="确定" @click="submitAccessCode" />
       </template>
     </Dialog>
@@ -305,7 +317,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, reactive, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Breadcrumb from 'primevue/breadcrumb'
 import Button from 'primevue/button'
@@ -337,6 +349,8 @@ import {
   postExtractZip,
   fetchSearch,
   fetchItemsContentBlob,
+  getMountAccessCodesMap,
+  mergeMountAccessCodes,
 } from '../api'
 import {
   buildShareBrowsePath,
@@ -359,9 +373,12 @@ const loading = ref(false)
 const error = ref('')
 const showWantSharing = ref(false)
 const accessCodeVisible = ref(false)
-const accessCodeInput = ref('')
-/** 403 时保存的 protected_mount_paths，用于重试时避免额外请求 */
-let lastProtectedPaths: string[] | null = null
+/** 403 响应中的 protected_mount_paths，决定弹窗内输入框数量与加密头顺序 */
+const lastProtectedPaths = ref<string[] | null>(null)
+/** 各挂载虚拟路径对应的访问码（与弹窗输入框绑定） */
+const accessCodesByMount = reactive<Record<string, string>>({})
+/** 弹窗中展示的挂载路径列表（模板用） */
+const accessDialogPaths = computed(() => lastProtectedPaths.value ?? [])
 let accessCodeRetry: (() => void) | null = null
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const dirInputRef = ref<HTMLInputElement | null>(null)
@@ -481,6 +498,20 @@ function debouncedSearch() {
   searchTimer = setTimeout(runSearch, 350)
 }
 
+/** 打开访问码弹窗前：按 protected_mount_paths 生成输入框，并从 session 预填已保存的各挂载访问码 */
+function prepareAccessCodeDialog(paths: string[] | null | undefined) {
+  const list = (paths ?? []).filter((p) => p && p.length > 0)
+  lastProtectedPaths.value = list.length > 0 ? list : null
+  const root = effectiveRoot.value
+  const stored = root ? getMountAccessCodesMap(root) : {}
+  for (const k of Object.keys(accessCodesByMount)) {
+    delete accessCodesByMount[k]
+  }
+  for (const mp of list) {
+    accessCodesByMount[mp] = stored[mp] ?? ''
+  }
+}
+
 async function runSearch() {
   searchTimer = null
   if (!effectiveRoot.value) return
@@ -498,17 +529,23 @@ async function runSearch() {
       q || undefined,
       ext || undefined,
       undefined,
-      lastProtectedPaths ?? undefined
+      lastProtectedPaths.value ?? undefined
     )
     entries.value = data.entries
-    lastProtectedPaths = null
+    lastProtectedPaths.value = null
   } catch (e: unknown) {
     const err = e as Error & { protectedMountPaths?: string[] }
     const msg = err.message
     if (msg === 'ACCESS_CODE_REQUIRED') {
-      lastProtectedPaths = err.protectedMountPaths ?? null
+      const paths = err.protectedMountPaths?.filter((p) => p.length > 0)
+      if (paths?.length) {
+        prepareAccessCodeDialog(paths)
+      } else if (lastProtectedPaths.value?.length) {
+        prepareAccessCodeDialog(lastProtectedPaths.value)
+      } else {
+        prepareAccessCodeDialog([])
+      }
       accessCodeVisible.value = true
-      accessCodeInput.value = ''
       accessCodeRetry = () => runSearch()
     } else {
       error.value = '检索失败: ' + msg
@@ -616,20 +653,27 @@ async function loadList(retryWithCode?: string | null, protectedPaths?: string[]
       effectiveRoot.value,
       effectiveVirtualPath.value,
       retryWithCode ?? undefined,
-      protectedPaths ?? lastProtectedPaths ?? undefined
+      protectedPaths ?? lastProtectedPaths.value ?? undefined
     )
     entries.value = data.type === 'directory' && data.children
       ? itemsToEntries(data.children)
       : []
-    lastProtectedPaths = null
+    lastProtectedPaths.value = null
   } catch (e: unknown) {
     const err = e as Error & { protectedMountPaths?: string[] }
     const msg = err.message
     if (msg === 'ACCESS_CODE_REQUIRED') {
-      lastProtectedPaths = err.protectedMountPaths ?? null
+      const paths = err.protectedMountPaths?.filter((p) => p.length > 0)
+      if (paths?.length) {
+        prepareAccessCodeDialog(paths)
+      } else if (lastProtectedPaths.value?.length) {
+        prepareAccessCodeDialog(lastProtectedPaths.value)
+      } else {
+        prepareAccessCodeDialog([])
+      }
       accessCodeVisible.value = true
-      accessCodeInput.value = ''
-      accessCodeRetry = () => loadList(accessCodeInput.value, lastProtectedPaths ?? undefined)
+      accessCodeRetry = () =>
+        loadList(undefined, lastProtectedPaths.value ?? undefined)
     } else {
       error.value = '加载失败: ' + msg
     }
@@ -639,11 +683,50 @@ async function loadList(retryWithCode?: string | null, protectedPaths?: string[]
 }
 
 function submitAccessCode() {
-  if (effectiveRoot.value && accessCodeInput.value.trim()) {
-    setAccessCodeCookie(effectiveRoot.value, accessCodeInput.value.trim())
-    accessCodeVisible.value = false
-    accessCodeRetry?.()
+  const root = effectiveRoot.value
+  const paths = lastProtectedPaths.value
+  if (!root || !paths?.length) return
+  const partial: Record<string, string> = {}
+  for (const mp of paths) {
+    const v = (accessCodesByMount[mp] ?? '').trim()
+    if (!v) {
+      toast.add({
+        severity: 'warn',
+        summary: '访问码未填全',
+        detail: `请填写目录「${mp}」的访问码`,
+        life: 4000,
+      })
+      return
+    }
+    partial[mp] = v
   }
+  mergeMountAccessCodes(root, partial)
+  setAccessCodeCookie(root, partial[paths[0]] ?? '')
+  accessCodeVisible.value = false
+  accessCodeRetry?.()
+}
+
+/** 取消：清空待重试状态并回退到上一级 URL，避免「已进子路径但列表未加载」时再次双击不触发请求 */
+function cancelAccessCodeDialog() {
+  accessCodeVisible.value = false
+  accessCodeRetry = null
+  lastProtectedPaths.value = null
+  for (const k of Object.keys(accessCodesByMount)) {
+    delete accessCodesByMount[k]
+  }
+  revertUrlAfterAccessCodeCancelled()
+}
+
+function revertUrlAfterAccessCodeCancelled() {
+  const er = effectiveRoot.value
+  if (!er) return
+  const vpRaw = effectiveVirtualPath.value.replace(/\/+$/, '') || '/'
+  if (vpRaw === '/' || vpRaw === '') return
+  const parts = vpRaw.split('/').filter(Boolean)
+  if (parts.length === 0) return
+  parts.pop()
+  const parentPath = parts.length > 0 ? '/' + parts.join('/') : '/'
+  router.replace({ path: buildShareBrowsePath(er, parentPath) })
 }
 
 /**
@@ -656,10 +739,18 @@ function selectRoot(id: string) {
   router.replace({ path: buildShareBrowsePath(id, '/') })
 }
 
-/** 进入子目录：写入 /share/{root}/... 而非在 path 前多拼一个 / 造成 //Tools */
+/** 进入子目录：写入 /share/{root}/... ；若目标与当前 URL 一致则强制重新拉列表（用于取消访问码后重试） */
 function navigate(virtualPath: string) {
   const er = effectiveRoot.value
   if (!er) return
+  const norm = (p: string) => {
+    const t = p.replace(/\/+$/, '')
+    return t ? t : '/'
+  }
+  if (norm(effectiveVirtualPath.value) === norm(virtualPath)) {
+    void loadList(undefined, lastProtectedPaths.value ?? undefined)
+    return
+  }
   router.push({ path: buildShareBrowsePath(er, virtualPath) })
 }
 
@@ -673,7 +764,7 @@ async function downloadDirectoryZip(data: DirEntry) {
       er,
       data.path,
       undefined,
-      lastProtectedPaths ?? undefined
+      lastProtectedPaths.value ?? undefined
     )
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -1374,6 +1465,25 @@ onMounted(async () => {
 .dialog-hint {
   margin: 0;
   color: var(--p-text-color);
+}
+
+/* 多级访问码：每行一个挂载路径 + 密码框 */
+.access-code-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.85rem;
+}
+
+.access-code-field:first-of-type {
+  margin-top: 0.5rem;
+}
+
+.access-code-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--p-text-muted-color);
+  word-break: break-all;
 }
 
 .access-code-input {
