@@ -1,15 +1,14 @@
 /**
  * 管理端全局样式：在 PrimeVue 之上做布局与树形表格的少量定制
  */
-/* 与 main.ts 中 darkModeSelector: false 一致，减少 WebView 内原生控件与页面主题不一致 */
+/* 与 .sharing-app-dark 暗色主题一致，原生控件（如 datetime-local）跟随深色 */
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 body {
   margin: 0;
   font-family: system-ui, sans-serif;
-  /* 使用 Aura 浅色语义 token，与 Panel/Card/Dialog 表面一致 */
   background: var(--p-surface-ground);
   color: var(--p-text-color);
 }
@@ -161,7 +160,7 @@ body {
 }
 
 .tree-table-row:hover {
-  background: var(--p-surface-100, #f1f5f9);
+  background: var(--p-content-hover-background);
 }
 
 .tree-table-row.selected {
@@ -194,19 +193,25 @@ body {
   vertical-align: middle;
 }
 
+/* 暗色背景下仍可辨的半透明底 + 浅色字（不依赖可能缺失的 palette token） */
+.tree-type-badge--root {
+  background: rgba(96, 165, 250, 0.22);
+  color: #93c5fd;
+}
+
 .tree-type-badge--vdir {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: rgba(192, 132, 252, 0.22);
+  color: #d8b4fe;
 }
 
 .tree-type-badge--dir {
-  background: #dcfce7;
-  color: #166534;
+  background: rgba(52, 211, 153, 0.2);
+  color: #6ee7b7;
 }
 
 .tree-type-badge--file {
-  background: #fef3c7;
-  color: #92400e;
+  background: rgba(251, 191, 36, 0.2);
+  color: #fcd34d;
 }
 
 .settings-layout {

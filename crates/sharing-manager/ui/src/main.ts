@@ -16,8 +16,8 @@ app.use(PrimeVue, {
     preset: Aura,
     options: {
       prefix: 'p',
-      // 固定浅色主题：避免与 body 浅色背景叠加后出现「系统深色 Prime 组件 + 浅色页面」的割裂
-      darkModeSelector: false,
+      // 与 index.html 根节点 class 一致，全应用默认使用 Aura 暗色 token
+      darkModeSelector: '.sharing-app-dark',
     },
   },
 })
