@@ -649,6 +649,22 @@ async fn get_items_preview_ok_for_whitelisted_ext() {
     );
 }
 
+/// GET preview：`preview_extensions` 为 null/未配置时**不限制**扩展名（与上传白名单语义一致）
+#[tokio::test]
+async fn get_items_preview_ok_when_preview_extensions_none() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_file_under(&tmp, "data/any.bin", b"ok");
+    let mut p = DirPermissions::default();
+    p.preview = true;
+    p.download = true;
+    let vfs = single_mount_vfs(&tmp, "/", "data", p, None);
+    let app = router(config_with_vfs(vfs));
+    let uri = format!("/api/roots/{}/items/preview?path=/any.bin", TEST_ROOT_ID);
+    let (status, bytes, _) = oneshot_request(app, Method::GET, &uri, &[], Body::empty()).await;
+    assert_eq!(status, 200);
+    assert_eq!(bytes, b"ok");
+}
+
 /// GET preview：mode=adapt 尚未实现 → 501
 #[tokio::test]
 async fn get_items_preview_mode_adapt_not_implemented() {

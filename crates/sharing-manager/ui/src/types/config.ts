@@ -19,6 +19,7 @@ export interface DirPermissions {
   download_denied_ext: string[] | null
   dir_download_max_files: number | null
   dir_download_max_size_mb: number | null
+  /** 在线预览扩展名白名单；null 或空数组表示不限制（仍受 preview 开关约束） */
   preview_extensions: string[] | null
 }
 

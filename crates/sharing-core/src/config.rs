@@ -79,7 +79,7 @@ pub struct DirPermissions {
     /// 目录下载单次最大总大小 MB
     #[serde(default)]
     pub dir_download_max_size_mb: Option<u64>,
-    /// 允许预览的扩展名，如 ["txt","md","js","png","jpg"]
+    /// 允许在线预览的扩展名白名单，如 ["txt","md","png"]；`None` 或空 Vec 表示**不限制**（仍受 `preview` 总开关约束）
     #[serde(default)]
     pub preview_extensions: Option<Vec<String>>,
 }

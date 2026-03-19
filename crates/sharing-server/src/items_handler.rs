@@ -240,7 +240,7 @@ async fn extract_multipart_string(mp: &mut Multipart, name: &str) -> Option<Stri
     None
 }
 
-/// 检查扩展名是否在预览白名单内
+/// 检查扩展名是否允许预览：与 `upload_allowed_ext` 一致，`None` 或空列表表示**不限制**。
 fn check_preview_ext(perms: &sharing_core::DirPermissions, filename: &str) -> bool {
     let ext = filename
         .rsplit('.')
@@ -248,9 +248,12 @@ fn check_preview_ext(perms: &sharing_core::DirPermissions, filename: &str) -> bo
         .map(|s| s.to_lowercase())
         .unwrap_or_default();
     let Some(ref allowed) = perms.preview_extensions else {
-        return false;
+        return true;
     };
-    !allowed.is_empty() && allowed.iter().any(|e| e.to_lowercase() == ext)
+    if allowed.is_empty() {
+        return true;
+    }
+    !ext.is_empty() && allowed.iter().any(|e| e.to_lowercase() == ext)
 }
 
 async fn extract_multipart_file(
