@@ -1,19 +1,32 @@
-//! 目录打包下载：将目录压缩为 ZIP 并传输
+//! 目录打包下载：将目录压缩为 ZIP 并以**流式**传输
 //!
-//! 支持实时压缩传输；总大小 < 1GB 时本地缓存，关机或手动清理时删除。
+//! - **缓存命中**：直接从磁盘缓存文件 `ReaderStream` 输出，不占用整包内存。
+//! - **未缓存**：用 `async_zip` 边压缩边写入「磁盘临时文件 + HTTP 通道」（Tee），客户端实时收流；
+//!   完成后若体积 < 阈值则 `rename` 为缓存，否则删除临时文件。
+//!
+//! 说明：旧版 `zip::ZipWriter` 依赖 `Seek`，必须先落盘再整读；现改用带数据描述符的异步写入，满足「zip stream → client, cache」。
 
+use async_zip::tokio::write::ZipFileWriter;
+use async_zip::{AttributeCompatibility, Compression, ZipEntryBuilder};
 use axum::{
     body::Body,
     extract::{Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
+use bytes::Bytes;
+use futures_lite::io::AsyncWriteExt;
 use serde::Deserialize;
-use std::io::Write;
-use std::path::Path;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::task::{ready, Context, Poll};
+use tokio::io::{AsyncReadExt, AsyncWrite};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tokio_util::io::ReaderStream;
+use tokio_util::sync::PollSender;
 use walkdir::WalkDir;
-use zip::write::FileOptions;
-use zip::ZipWriter;
 
 use crate::handlers::{check_access_code, resolve_root_path, ServerState};
 
@@ -27,10 +40,10 @@ pub struct ZipQuery {
 }
 
 /// 获取 ZIP 缓存目录
-fn zip_cache_dir() -> std::path::PathBuf {
+fn zip_cache_dir() -> PathBuf {
     dirs::cache_dir()
         .or_else(|| Some(std::env::temp_dir()))
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .unwrap_or_else(|| PathBuf::from("."))
         .join("Sharing")
         .join("zip")
 }
@@ -45,17 +58,162 @@ fn cache_key(root: &str, path: &str) -> String {
     format!("{:x}", hasher.finish())
 }
 
-/// 递归将目录写入 ZipWriter，隐藏文件（以 . 开头）不包含
-fn add_dir_to_zip<W: Write + std::io::Seek>(
-    zw: &mut ZipWriter<W>,
+/// 将 `async_zip::error::ZipError` 转成 `std::io::Error`，便于经 HTTP 流向上游报告失败
+fn zip_err_to_io(e: async_zip::error::ZipError) -> std::io::Error {
+    std::io::Error::other(e.to_string())
+}
+
+/// 同时写磁盘缓存文件并把相同字节推入 `mpsc`，实现「边打包边下发客户端」
+///
+/// 当通道背压时，已写入文件的数据会积压在 `pending_chunks`，在后续 `poll_write` / `poll_flush` 中继续推送，
+/// 保证**先落盘、再排队发往客户端**，避免缓存文件与流内容不一致。
+struct ZipTeeWriter {
+    /// 本地 `.part` 文件，供成功后 rename 为缓存或删除
+    file: tokio::fs::File,
+    /// 可在 `poll_write` 里 `poll_reserve` / `send_item` 的发送端
+    poll_tx: PollSender<std::io::Result<Bytes>>,
+    /// 与 `poll_tx` 同源克隆，供 `close()` 后异步 `send` 排空队列（不经过 Poll 上下文）
+    async_tx: mpsc::Sender<std::io::Result<Bytes>>,
+    /// 已写入磁盘、尚未成功 `start_send` 的片段（FIFO）
+    pending_chunks: VecDeque<Bytes>,
+    /// 当前正卡在 `poll_ready` 的片段（避免丢数据）
+    flushing: Option<Bytes>,
+    /// 已写入文件的总字节数（用于缓存大小阈值判断）
+    written_to_file: u64,
+}
+
+impl ZipTeeWriter {
+    fn new(file: tokio::fs::File, async_tx: mpsc::Sender<std::io::Result<Bytes>>) -> Self {
+        Self {
+            file,
+            poll_tx: PollSender::new(async_tx.clone()),
+            async_tx,
+            pending_chunks: VecDeque::new(),
+            flushing: None,
+            written_to_file: 0,
+        }
+    }
+
+    /// 把队列里剩余数据全部异步推到通道（`close()` 之后调用，因此不再有新的 `poll_write`）
+    async fn drain_pending_to_client(mut self) -> std::io::Result<()> {
+        loop {
+            let chunk = match self
+                .flushing
+                .take()
+                .or_else(|| self.pending_chunks.pop_front())
+            {
+                Some(c) => c,
+                None => break,
+            };
+            self.async_tx
+                .send(Ok(chunk))
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "客户端已断开"))?;
+        }
+        Ok(())
+    }
+
+    fn get_written_len(&self) -> u64 {
+        self.written_to_file
+    }
+
+    /// 优先把积压片段推入通道，直到通道阻塞或队列空
+    fn poll_flush_queue(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let this = self.as_mut().get_mut();
+        loop {
+            let chunk = match this
+                .flushing
+                .take()
+                .or_else(|| this.pending_chunks.pop_front())
+            {
+                Some(c) => c,
+                None => return Poll::Ready(Ok(())),
+            };
+            match this.poll_tx.poll_reserve(cx) {
+                Poll::Pending => {
+                    this.flushing = Some(chunk);
+                    return Poll::Pending;
+                }
+                Poll::Ready(Err(_)) => {
+                    return Poll::Ready(Err(std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        "客户端已断开",
+                    )));
+                }
+                Poll::Ready(Ok(())) => {
+                    if let Err(_e) = this.poll_tx.send_item(Ok(chunk)) {
+                        return Poll::Ready(Err(std::io::Error::new(
+                            std::io::ErrorKind::BrokenPipe,
+                            "客户端已断开",
+                        )));
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl AsyncWrite for ZipTeeWriter {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        if buf.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        ready!(self.as_mut().poll_flush_queue(cx))?;
+        let this = self.as_mut().get_mut();
+        let n = ready!(Pin::new(&mut this.file).poll_write(cx, buf))?;
+        if n == 0 {
+            return Poll::Ready(Ok(0));
+        }
+        this.written_to_file += n as u64;
+        let chunk = Bytes::copy_from_slice(&buf[..n]);
+        let mut pinned = self;
+        let this = pinned.as_mut().get_mut();
+        match this.poll_tx.poll_reserve(cx) {
+            Poll::Pending => {
+                this.pending_chunks.push_back(chunk);
+            }
+            Poll::Ready(Err(_)) => {
+                return Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "客户端已断开",
+                )));
+            }
+            Poll::Ready(Ok(())) => {
+                if this.poll_tx.send_item(Ok(chunk)).is_err() {
+                    return Poll::Ready(Err(std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        "客户端已断开",
+                    )));
+                }
+            }
+        }
+        Poll::Ready(Ok(n))
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        ready!(self.as_mut().poll_flush_queue(cx))?;
+        Pin::new(&mut self.get_mut().file).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        ready!(self.as_mut().poll_flush(cx))?;
+        Pin::new(&mut self.get_mut().file).poll_shutdown(cx)
+    }
+}
+
+/// 递归将目录写入异步 ZIP（流式条目 + 空目录用 Stored 整包写入）
+async fn add_dir_to_zip_async(
+    writer: &mut ZipFileWriter<&mut ZipTeeWriter>,
     dir_path: &Path,
     prefix: &str,
-) -> std::io::Result<u64> {
-    let mut total_size: u64 = 0;
-    let options = FileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .unix_permissions(0o644);
-
+) -> Result<(), async_zip::error::ZipError> {
     for entry in WalkDir::new(dir_path)
         .follow_links(false)
         .into_iter()
@@ -79,28 +237,114 @@ fn add_dir_to_zip<W: Write + std::io::Seek>(
             } else {
                 full_name + "/"
             };
-            zw.add_directory(dir_name, options)?;
+            let builder = ZipEntryBuilder::new(dir_name.into(), Compression::Stored)
+                .attribute_compatibility(AttributeCompatibility::Unix)
+                .unix_permissions(0o755);
+            writer.write_entry_whole(builder, &[]).await?;
         } else {
             let parts: Vec<_> = name_str.split('/').collect();
             if parts.iter().any(|p| p.starts_with('.')) {
                 continue;
             }
-            zw.start_file(full_name, options)?;
-            let mut f = std::fs::File::open(path)?;
-            let written = std::io::copy(&mut f, zw)?;
-            total_size += written;
+            let mut file = tokio::fs::File::open(path).await?;
+            let builder = ZipEntryBuilder::new(full_name.into(), Compression::Deflate)
+                .attribute_compatibility(AttributeCompatibility::Unix)
+                .unix_permissions(0o644);
+            let mut entry_writer = writer.write_entry_stream(builder).await?;
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                let n = file.read(&mut buf).await?;
+                if n == 0 {
+                    break;
+                }
+                entry_writer.write_all(&buf[..n]).await?;
+            }
+            entry_writer.close().await?;
         }
     }
-    Ok(total_size)
+    Ok(())
 }
 
-/// 构建目录 ZIP 到指定路径，返回生成的 zip 文件大小
-fn build_zip(dir_path: &Path, out_path: &Path, archive_name: &str) -> std::io::Result<u64> {
-    let file = std::fs::File::create(out_path)?;
-    let mut zw = ZipWriter::new(file);
-    add_dir_to_zip(&mut zw, dir_path, archive_name)?;
-    zw.finish()?;
-    Ok(std::fs::metadata(out_path)?.len())
+/// 从已有缓存文件流式响应（带 Content-Length）
+async fn response_from_cache_file(cache_path: &Path, filename: &str) -> std::io::Result<Response> {
+    let meta = tokio::fs::metadata(cache_path).await?;
+    let file = tokio::fs::File::open(cache_path).await?;
+    let stream = ReaderStream::new(file);
+    let mut res = Response::new(Body::from_stream(stream));
+    res.headers_mut()
+        .insert(header::CONTENT_TYPE, "application/zip".parse().unwrap());
+    if let Ok(v) = meta.len().to_string().parse() {
+        res.headers_mut().insert(header::CONTENT_LENGTH, v);
+    }
+    res.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        format!("attachment; filename=\"{}\"", filename)
+            .parse()
+            .unwrap(),
+    );
+    Ok(res)
+}
+
+/// 边压缩边向客户端推流，并并行写入 `.part` 缓存文件
+fn spawn_streaming_zip_job(
+    full_path: PathBuf,
+    archive_name: String,
+    cache_dir: PathBuf,
+    key: String,
+    cache_path: PathBuf,
+    tx: mpsc::Sender<std::io::Result<Bytes>>,
+) {
+    const CACHE_THRESHOLD: u64 = 1024 * 1024 * 1024; // 1GB
+    let part_path = cache_dir.join(format!("{}.part", key));
+
+    tokio::spawn(async move {
+        let _ = tokio::fs::create_dir_all(&cache_dir).await;
+
+        let file = match tokio::fs::File::create(&part_path).await {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = tx.send(Err(e)).await;
+                return;
+            }
+        };
+
+        let mut tee = ZipTeeWriter::new(file, tx.clone());
+        let zip_build = async {
+            let mut writer = ZipFileWriter::with_tokio(&mut tee);
+            add_dir_to_zip_async(&mut writer, &full_path, &archive_name).await?;
+            writer.close().await?;
+            Ok::<_, async_zip::error::ZipError>(())
+        }
+        .await;
+
+        if let Err(e) = zip_build {
+            let _ = tx.send(Err(zip_err_to_io(e))).await;
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return;
+        }
+
+        if let Err(e) = tee.file.sync_all().await {
+            let _ = tx.send(Err(e)).await;
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return;
+        }
+
+        let written = tee.get_written_len();
+
+        if let Err(e) = tee.drain_pending_to_client().await {
+            let _ = tx.send(Err(e)).await;
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return;
+        }
+
+        if written < CACHE_THRESHOLD {
+            let _ = tokio::fs::rename(&part_path, &cache_path).await;
+        } else {
+            let _ = tokio::fs::remove_file(&part_path).await;
+        }
+        // 显式 drop：关闭 Body 流，客户端收到完整 ZIP
+        drop(tx);
+    });
 }
 
 /// 目录 ZIP 下载 API
@@ -145,7 +389,6 @@ pub async fn serve_zip(
             .into_response();
     }
 
-    // 权限校验：目录打包下载权限
     if !perms.dir_download {
         return (
             StatusCode::FORBIDDEN,
@@ -162,77 +405,33 @@ pub async fn serve_zip(
     let cache_dir = zip_cache_dir();
     let key = cache_key(&query.root, &query.path);
     let cache_path = cache_dir.join(format!("{}.zip", key));
-    const CACHE_THRESHOLD: u64 = 1024 * 1024 * 1024; // 1GB
-
-    let zip_path = tokio::task::spawn_blocking({
-        let full_path = full_path.clone();
-        let cache_path = cache_path.clone();
-        let cache_dir = cache_dir.clone();
-        let archive_name = archive_name.clone();
-        let key = key.clone();
-        move || {
-            std::fs::create_dir_all(&cache_dir).ok();
-            let use_cache = cache_path.exists();
-            let path_to_serve = if use_cache {
-                cache_path.clone()
-            } else {
-                let temp_path = cache_dir.join(format!("{}.tmp", key));
-                match build_zip(&full_path, &temp_path, &archive_name) {
-                    Ok(size) => {
-                        if size < CACHE_THRESHOLD {
-                            let _ = std::fs::rename(&temp_path, &cache_path);
-                            cache_path
-                        } else {
-                            temp_path
-                        }
-                    }
-                    Err(e) => return Err(e.to_string()),
-                }
-            };
-            Ok(path_to_serve)
-        }
-    })
-    .await
-    .map_err(|e| e.to_string());
-
-    let zip_path = match zip_path {
-        Ok(Ok(p)) => p,
-        Ok(Err(e)) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                axum::Json(serde_json::json!({"error": format!("打包失败: {}", e)})),
-            )
-                .into_response()
-        }
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                axum::Json(serde_json::json!({"error": e})),
-            )
-                .into_response()
-        }
-    };
-
     let filename = format!("{}.zip", archive_name);
-    match tokio::fs::read(&zip_path).await {
-        Ok(data) => {
-            let mut res = Response::new(Body::from(data));
-            res.headers_mut()
-                .insert(header::CONTENT_TYPE, "application/zip".parse().unwrap());
-            res.headers_mut().insert(
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{}\"", filename)
-                    .parse()
-                    .unwrap(),
-            );
-            res
+
+    // 缓存命中：直接磁盘流式读出（同样不整包进内存）
+    if cache_path.is_file() {
+        match response_from_cache_file(&cache_path, &filename).await {
+            Ok(res) => return res,
+            Err(_) => {
+                // 缓存损坏或读失败时退回实时打包，避免用户无响应
+            }
         }
-        Err(_) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            axum::Json(serde_json::json!({"error": "无法读取打包文件"})),
-        )
-            .into_response(),
     }
+
+    let (tx, rx) = mpsc::channel::<std::io::Result<Bytes>>(32);
+    spawn_streaming_zip_job(full_path, archive_name, cache_dir, key, cache_path, tx);
+
+    let stream = ReceiverStream::new(rx);
+    let mut res = Response::new(Body::from_stream(stream));
+    res.headers_mut()
+        .insert(header::CONTENT_TYPE, "application/zip".parse().unwrap());
+    // 流式生成，长度未知，不设置 Content-Length
+    res.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        format!("attachment; filename=\"{}\"", filename)
+            .parse()
+            .unwrap(),
+    );
+    res
 }
 
 /// 清除 ZIP 缓存（供管理端调用）
