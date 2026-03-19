@@ -149,16 +149,29 @@
       <h2 class="root-selector-title">选择共享目录</h2>
       <p class="root-selector-desc">请选择一个目录开始浏览</p>
       <div class="root-cards">
-        <button
+        <!-- 每项：Card 提供层次与圆角，Button 提供焦点环与键盘操作 -->
+        <Card
           v-for="r in roots"
-          :key="r.id"
-          type="button"
-          class="root-card"
-          @click="selectRoot(r.id)"
+          :key="String(r.id ?? 'v:0')"
+          class="root-option-card"
+          :pt="{
+            root: { class: 'root-option-card-root' },
+            body: { class: 'root-option-card-body' },
+          }"
         >
-          <i class="pi pi-folder root-card-icon" />
-          <span class="root-card-name">{{ r.name || '目录 ' + r.id }}</span>
-        </button>
+          <template #content>
+            <Button
+              type="button"
+              class="root-card-action"
+              outlined
+              severity="secondary"
+              @click="selectRoot(String(r.id ?? 'v:0'))"
+            >
+              <i class="pi pi-folder root-card-icon" aria-hidden="true" />
+              <span class="root-card-name">{{ r.name || '目录 ' + r.id }}</span>
+            </Button>
+          </template>
+        </Card>
       </div>
     </div>
 
@@ -260,6 +273,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Breadcrumb from 'primevue/breadcrumb'
 import Button from 'primevue/button'
+import Card from 'primevue/card'
 import Dialog from 'primevue/dialog'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
@@ -883,51 +897,57 @@ onMounted(async () => {
   gap: 1rem;
 }
 
-.root-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 1.5rem 2rem;
+/* PrimeVue Card：外框层次与旧版 .root-card 一致 */
+.root-option-card-root {
   min-width: 140px;
-  /* 外层已是白/深主卡片：内层用略灰的 surface-50，形成「按钮块」层次 */
   background: var(--p-surface-50);
   border: 1px solid var(--p-surface-200);
   border-radius: 12px;
-  cursor: pointer;
+  box-shadow: none;
   transition:
-    background 0.2s ease,
     border-color 0.2s ease,
     box-shadow 0.2s ease,
     transform 0.2s ease;
 }
 
-.root-card:hover {
-  background: var(--p-surface-100);
+.root-option-card-root:hover {
   border-color: var(--p-primary-color);
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1);
 }
 
+.root-option-card-body {
+  padding: 0.35rem;
+}
+
+/* 内层 Button：铺满卡片内容区，纵向排图标与标题 */
+.root-card-action {
+  display: flex;
+  width: 100%;
+  min-width: 8rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem 1.5rem;
+}
+
 @media (prefers-color-scheme: dark) {
-  .root-card {
+  .root-option-card-root {
     background: var(--p-surface-800);
     border-color: var(--p-surface-600);
   }
 
-  .root-card:hover {
-    background: var(--p-surface-700);
+  .root-option-card-root:hover {
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   }
 }
 
-:global(html.share-dark) .root-card {
+:global(html.share-dark) .root-option-card-root {
   background: var(--p-surface-800);
   border-color: var(--p-surface-600);
 }
 
-:global(html.share-dark) .root-card:hover {
-  background: var(--p-surface-700);
+:global(html.share-dark) .root-option-card-root:hover {
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
 }
 
