@@ -295,6 +295,16 @@
       <p class="share-hub-loading-text">{{ hubLoadingHint }}</p>
     </div>
 
+    <!-- 双击可预览文件：弹窗内分类渲染（图像/音视频/PDF/Markdown/代码高亮） -->
+    <ShareFilePreviewDialog
+      ref="previewDialogRef"
+      v-model:visible="previewOpen"
+      :root="previewRoot"
+      :item-path="previewItemPath"
+      :file-name="previewFileName"
+      @access-code-required="onPreviewAccessCodeRequired"
+    />
+
     <Dialog
       v-model:visible="accessCodeVisible"
       class="access-dialog"
@@ -350,12 +360,12 @@ import { useToast } from 'primevue/usetoast'
 import type { MenuItem } from 'primevue/menuitem'
 import { isShareDarkMode, toggleShareDarkMode } from '../theme'
 import type { RootInfo, DirEntry } from '../api'
+import ShareFilePreviewDialog from '../components/ShareFilePreviewDialog.vue'
 import {
   fetchRoots,
   fetchItems,
   itemsToEntries,
   itemsContentUrl,
-  itemsPreviewUrl,
   setAccessCodeCookie,
   getAccessCodeFromCookie,
   fetchPlatform,
@@ -400,6 +410,12 @@ const accessDialogPaths = computed(() => lastProtectedPaths.value ?? [])
 let accessCodeRetry: (() => void) | null = null
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const dirInputRef = ref<HTMLInputElement | null>(null)
+/** 弹窗预览：子组件 ref，访问码提交后调用 reload */
+const previewDialogRef = ref<InstanceType<typeof ShareFilePreviewDialog> | null>(null)
+const previewOpen = ref(false)
+const previewRoot = ref('')
+const previewItemPath = ref('')
+const previewFileName = ref('')
 const uploading = ref(false)
 const searchQuery = ref('')
 const searchExt = ref('')
@@ -564,6 +580,24 @@ function prepareAccessCodeDialog(paths: string[] | null | undefined) {
   }
 }
 
+/**
+ * 预览接口返回需访问码：打开同一访问码弹窗，确认后仅重试预览子组件（不刷新整表）。
+ */
+function onPreviewAccessCodeRequired(paths: string[] | undefined) {
+  const list = paths?.filter((p) => p.length > 0)
+  if (list?.length) {
+    prepareAccessCodeDialog(list)
+  } else if (lastProtectedPaths.value?.length) {
+    prepareAccessCodeDialog(lastProtectedPaths.value)
+  } else {
+    prepareAccessCodeDialog([])
+  }
+  accessCodeVisible.value = true
+  accessCodeRetry = () => {
+    previewDialogRef.value?.reload()
+  }
+}
+
 async function runSearch() {
   searchTimer = null
   if (!effectiveRoot.value) return
@@ -715,7 +749,10 @@ function onFileRowDblClick(e: { data: DirEntry }) {
   const er = effectiveRoot.value
   if (!er) return
   if (isShareFilePreviewable(row.name)) {
-    window.open(itemsPreviewUrl(er, row.path), '_blank', 'noopener,noreferrer')
+    previewRoot.value = er
+    previewItemPath.value = row.path
+    previewFileName.value = row.name
+    previewOpen.value = true
   } else {
     toast.add({
       severity: 'warn',

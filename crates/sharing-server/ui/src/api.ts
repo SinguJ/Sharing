@@ -290,6 +290,59 @@ export function itemsPreviewUrl(root: string, path: string): string {
   return `/api/roots/${encodeURIComponent(root)}/items/preview?path=${encodeURIComponent(path)}`
 }
 
+/** 弹窗预览：fetch 成功时的载荷（带鉴权头，供 Blob / PDF / 文本分支使用） */
+export interface ItemsPreviewResult {
+  blob: Blob
+  /** 主 MIME，不含 charset 等参数 */
+  contentType: string
+  /** 后端 `X-Preview-Strategy`，如 `passthrough` */
+  previewStrategy: string | null
+}
+
+/**
+ * GET items/preview：在线预览字节流（与列表相同的 Cookie + X-Access-Code 规则）
+ *
+ * 403 且 `require_code` 时抛出 `ACCESS_CODE_REQUIRED`（与 fetchItems 一致），供弹窗触发访问码流程。
+ */
+export async function fetchItemsPreview(
+  root: string,
+  path: string,
+  codeFromPrompt?: string | null,
+  protectedFrom403?: string[] | null
+): Promise<ItemsPreviewResult> {
+  const params = new URLSearchParams({ path })
+  const accessHeaders = await buildAccessHeaders(
+    root,
+    path,
+    codeFromPrompt,
+    protectedFrom403
+  )
+  const url = `/api/roots/${encodeURIComponent(root)}/items/preview?${params}`
+  const res = await fetch(url, {
+    credentials: 'include',
+    headers: { ...accessHeaders },
+  })
+  if (res.status === 403) {
+    const body = (await res.json().catch(() => ({}))) as {
+      require_code?: boolean
+      protected_mount_paths?: string[]
+    }
+    if (body.require_code) {
+      const err = new Error('ACCESS_CODE_REQUIRED') as Error & {
+        protectedMountPaths?: string[]
+      }
+      err.protectedMountPaths = body.protected_mount_paths
+      throw err
+    }
+  }
+  if (!res.ok) throw new Error(await readHttpErrorMessage(res))
+  const blob = await res.blob()
+  const rawCt = res.headers.get('content-type')?.trim() || 'application/octet-stream'
+  const contentType = rawCt.split(';')[0]?.trim() || 'application/octet-stream'
+  const previewStrategy = res.headers.get('X-Preview-Strategy')
+  return { blob, contentType, previewStrategy }
+}
+
 /**
  * GET items/content（目录 ZIP / 文件流）拉取为 Blob
  *
