@@ -5,7 +5,7 @@ mod support;
 use axum::body::Body;
 use axum::http::Method;
 use serial_test::serial;
-use sharing_core::DirPermissions;
+use sharing_core::{DirPermissions, Mount, VirtualFileSystem};
 use support::{
     body_json, config_with_vfs, encrypt_access_token, mkdir_under, multipart_form_file,
     oneshot_request, router, single_mount_vfs, unique_nonce, write_file_under,
@@ -115,6 +115,46 @@ async fn get_items_forbidden_without_code() {
     );
     let app = router(config_with_vfs(vfs));
     let uri = format!("{}?path=/", items_base());
+    let (status, _, _) = oneshot_request(app, Method::GET, &uri, &[], Body::empty()).await;
+    assert_eq!(status, 403);
+}
+
+/// GET items：仅子路径挂载带访问码时，列**祖先**虚拟目录也需校验（否则未授权即可看到受保护子项名）
+#[tokio::test]
+async fn get_items_parent_forbidden_when_only_child_mount_has_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent_real = mkdir_under(&tmp, "mnt_parent");
+    let nested_real = mkdir_under(&tmp, "mnt_parent/nested");
+    let vfs = VirtualFileSystem {
+        id: TEST_ROOT_ID.to_string(),
+        name: "测试".into(),
+        access_code: None,
+        virtual_dirs: vec![],
+        mounts: vec![
+            Mount {
+                virtual_path: "/MountParent".into(),
+                real_path: parent_real,
+                real_is_file: false,
+                name: None,
+                enabled: true,
+                access_code: None,
+                expires_at: None,
+                permissions: DirPermissions::default(),
+            },
+            Mount {
+                virtual_path: "/MountParent/NestedSecret".into(),
+                real_path: nested_real,
+                real_is_file: false,
+                name: None,
+                enabled: true,
+                access_code: Some("child_secret".into()),
+                expires_at: None,
+                permissions: DirPermissions::default(),
+            },
+        ],
+    };
+    let app = router(config_with_vfs(vfs));
+    let uri = format!("{}?path=/MountParent", items_base());
     let (status, _, _) = oneshot_request(app, Method::GET, &uri, &[], Body::empty()).await;
     assert_eq!(status, 403);
 }

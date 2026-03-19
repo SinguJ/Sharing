@@ -342,7 +342,10 @@ pub fn is_virtual_dir(config: &Config, root: &str, path: &str) -> bool {
 }
 
 /// 收集路径上所有带 access_code 的挂载的 virtual_path，按从根到叶顺序
-/// 挂载的 virtual_path 是请求路径的前缀时，该挂载需校验；按路径长度升序即从根到叶
+///
+/// 匹配规则：
+/// - 请求路径等于挂载点，或请求路径在挂载点之下（进入该挂载子树）→ 需校验；
+/// - **请求路径是某挂载的祖先**（例如仅配置了 `/alpha/bravo` 带码，列 `/alpha` 会暴露子项）→ 也需校验。
 pub fn collect_protected_mount_paths(
     config: &Config,
     root: &str,
@@ -350,16 +353,22 @@ pub fn collect_protected_mount_paths(
 ) -> Option<Vec<String>> {
     let vfs = get_vfs(config, root)?;
     let path_norm = normalize_virtual_path(path);
+    let path_base = path_norm.trim_end_matches('/');
 
     let mut relevant: Vec<(usize, String)> = active_mounts(vfs)
         .into_iter()
         .filter(|m| m.access_code.is_some())
         .filter_map(|m| {
             let mp = normalize_virtual_path(&m.virtual_path);
-            (mp == "/"
+            let mp_base = mp.trim_end_matches('/');
+            let path_under_mount = mp == "/"
                 || path_norm == mp
-                || path_norm.starts_with(&format!("{}/", mp.trim_end_matches('/'))))
-            .then_some((mp.len(), mp))
+                || path_norm.starts_with(&format!("{}/", mp_base));
+            // 当前路径是挂载点的严格前缀：挂载点更深且带访问码（如列 `/alpha` 而保护在 `/alpha/bravo`）
+            let mount_under_path = path_norm != "/"
+                && mp.starts_with(&format!("{}/", path_base))
+                && mp != path_norm;
+            (path_under_mount || mount_under_path).then_some((mp.len(), mp))
         })
         .collect();
 
