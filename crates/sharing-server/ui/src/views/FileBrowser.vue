@@ -1322,6 +1322,9 @@ onMounted(async () => {
   align-items: center;
   gap: 0.75rem;
   min-width: 0;
+  /* 名称列：禁止拖选文字，避免双击/滑动时误选整段文件名 */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .file-cell-main > i {
