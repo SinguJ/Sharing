@@ -15,8 +15,18 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
 import Checkbox from 'primevue/checkbox'
+import Tabs from 'primevue/tabs'
+import TabList from 'primevue/tablist'
+import Tab from 'primevue/tab'
+import TabPanels from 'primevue/tabpanels'
+import TabPanel from 'primevue/tabpanel'
+import Tree from 'primevue/tree'
 
 import { useManagerStore, defaultPerms } from '@/composables/useManagerStore'
+import {
+  domainTreeRootChildrenToPrime,
+  expandedKeysForFirstLevel,
+} from '@/lib/mainVfsPrimeTree'
 import {
   buildPathToMountIndex,
   checkMountOverlap,
@@ -25,7 +35,6 @@ import {
   sortTreeChildren,
 } from '@/lib/vfsTree'
 import type { DirPermissions, TreeNode } from '@/types/config'
-import MainTreeRow from '@/components/MainTreeRow.vue'
 import TreeTableRow from '@/components/TreeTableRow.vue'
 
 const {
@@ -48,7 +57,11 @@ const serverAddr = ref('-')
 const shareUrl = ref('')
 /** 启停切换进行中，防止连点与 Toggle 与后端状态短暂不一致 */
 const serviceActionBusy = ref(false)
-const mainVfsTab = ref(0)
+/** 主界面 VFS Tabs 的受控值（与 PrimeVue Tab/TabPanel 的 value 一致，使用字符串） */
+const mainVfsTabStr = ref('0')
+/** 主界面只读树：展开与单选状态（切换标签时重置） */
+const mainVfsExpandedKeys = ref<Record<string, boolean>>({})
+const mainVfsSelectionKeys = ref<Record<string, boolean>>({})
 const currentEditingVfsIndex = ref(-1)
 const selectedTreePath = ref('/')
 
@@ -649,15 +662,47 @@ onUnmounted(() => {
   cancelIndexBuild()
 })
 
-/** 主界面当前 VFS 的树 */
-const mainTree = computed(() => {
-  if (virtualFileSystems.value.length === 0) return null
-  const i = Math.min(mainVfsTab.value, virtualFileSystems.value.length - 1)
+/** 主界面当前选中 VFS 对应的 PrimeVue Tree 根列表 */
+const mainVfsPrimeNodes = computed(() => {
+  if (virtualFileSystems.value.length === 0) return []
+  const raw = parseInt(mainVfsTabStr.value, 10)
+  const i = Math.min(Math.max(0, Number.isNaN(raw) ? 0 : raw), virtualFileSystems.value.length - 1)
   const vfs = virtualFileSystems.value[i]
   const tree = mountsToTree(vfs.mounts || [], vfs.virtual_dirs || [])
   sortTreeChildren(tree)
-  return tree
+  return domainTreeRootChildrenToPrime(tree.children || [])
 })
+
+/** VFS 列表增删后，避免当前选中标签下标越界 */
+watch(
+  () => virtualFileSystems.value.length,
+  (len) => {
+    if (len === 0) return
+    const cur = parseInt(mainVfsTabStr.value, 10)
+    const safe = Number.isNaN(cur) ? 0 : cur
+    if (safe < 0 || safe >= len) {
+      mainVfsTabStr.value = String(Math.min(Math.max(0, safe), len - 1))
+    }
+  },
+)
+
+/** 切换 VFS 标签：清空单选，并按当前树重置第一层展开 */
+watch(mainVfsTabStr, () => {
+  mainVfsExpandedKeys.value = expandedKeysForFirstLevel(mainVfsPrimeNodes.value)
+  mainVfsSelectionKeys.value = {}
+})
+
+/**
+ * 配置加载或挂载变更后同步展开键（首屏 loadConfig 完成时也会触发）。
+ * 与切换标签的 watch 叠加无害：结果同为「第一层展开」。
+ */
+watch(
+  mainVfsPrimeNodes,
+  (nodes) => {
+    mainVfsExpandedKeys.value = expandedKeysForFirstLevel(nodes)
+  },
+  { flush: 'post' },
+)
 
 /** 设置页 VFS 表格双击进入详情 */
 function onVfsRowDblClick(e: { index: number }): void {
@@ -768,22 +813,81 @@ function onPermsStub(): void {
         <p v-if="virtualFileSystems.length === 0" class="text-surface-500">
           暂无虚拟文件系统，请前往设置中添加。
         </p>
-        <template v-else>
-          <div class="vfs-tabs">
-            <Button
+        <Tabs v-else v-model:value="mainVfsTabStr" scrollable class="main-vfs-tabs w-full">
+          <TabList>
+            <Tab
               v-for="(v, i) in virtualFileSystems"
               :key="v.id"
-              :label="v.name || v.id"
-              size="small"
-              :severity="mainVfsTab === i ? undefined : 'secondary'"
-              @click="mainVfsTab = i"
-            />
-          </div>
-          <div v-if="mainTree && mainTree.children.length" class="vfs-tree">
-            <MainTreeRow :node="mainTree" />
-          </div>
-          <p v-else class="text-surface-500">该 VFS 暂无挂载，请前往设置中添加。</p>
-        </template>
+              :value="String(i)"
+              class="white-space-nowrap"
+            >
+              <span class="flex align-items-center gap-2">
+                <!-- 标签头图标：表示独立共享根实例 -->
+                <i class="pi pi-database" aria-hidden="true" />
+                <span>{{ v.name || v.id }}</span>
+              </span>
+            </Tab>
+          </TabList>
+          <TabPanels class="main-vfs-tabpanels pt-3">
+            <TabPanel v-for="(v, i) in virtualFileSystems" :key="'panel-' + v.id" :value="String(i)">
+              <template v-if="mainVfsTabStr === String(i)">
+                <Tree
+                  v-if="mainVfsPrimeNodes.length > 0"
+                  :value="mainVfsPrimeNodes"
+                  v-model:expanded-keys="mainVfsExpandedKeys"
+                  v-model:selection-keys="mainVfsSelectionKeys"
+                  selection-mode="single"
+                  class="main-vfs-tree w-full"
+                  :meta-key-selection="false"
+                >
+                  <template #vdir="{ node }">
+                    <span
+                      class="main-vfs-tree-label"
+                      :class="{ 'main-vfs-tree-label--expired': node.data?.expired }"
+                    >
+                      <span class="tree-type-badge tree-type-badge--vdir">虚拟</span>
+                      {{ node.label }}
+                      <i
+                        v-if="node.data?.accessCode"
+                        class="pi pi-lock main-vfs-tree-lock"
+                        title="需要访问码"
+                      />
+                    </span>
+                  </template>
+                  <template #dir="{ node }">
+                    <span
+                      class="main-vfs-tree-label"
+                      :class="{ 'main-vfs-tree-label--expired': node.data?.expired }"
+                    >
+                      <span class="tree-type-badge tree-type-badge--dir">目录</span>
+                      {{ node.label }}
+                      <i
+                        v-if="node.data?.accessCode"
+                        class="pi pi-lock main-vfs-tree-lock"
+                        title="需要访问码"
+                      />
+                    </span>
+                  </template>
+                  <template #file="{ node }">
+                    <span
+                      class="main-vfs-tree-label"
+                      :class="{ 'main-vfs-tree-label--expired': node.data?.expired }"
+                    >
+                      <span class="tree-type-badge tree-type-badge--file">文件</span>
+                      {{ node.label }}
+                      <i
+                        v-if="node.data?.accessCode"
+                        class="pi pi-lock main-vfs-tree-lock"
+                        title="需要访问码"
+                      />
+                    </span>
+                  </template>
+                </Tree>
+                <p v-else class="text-surface-500 m-0">该 VFS 暂无挂载，请前往设置中添加。</p>
+              </template>
+            </TabPanel>
+          </TabPanels>
+        </Tabs>
       </Panel>
     </div>
 

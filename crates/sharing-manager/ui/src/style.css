@@ -222,16 +222,31 @@ body {
   }
 }
 
-.vfs-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-bottom: 0.75rem;
+/* 主界面 VFS：Prime Tabs + Tree */
+.main-vfs-tabs {
+  max-width: 100%;
 }
 
-.vfs-tree {
+.main-vfs-tree {
   font-size: 0.9rem;
   line-height: 1.5;
+}
+
+.main-vfs-tree-label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.main-vfs-tree-label--expired {
+  opacity: 0.45;
+}
+
+.main-vfs-tree-lock {
+  font-size: 0.75rem;
+  opacity: 0.85;
 }
 
 .tree-node {
