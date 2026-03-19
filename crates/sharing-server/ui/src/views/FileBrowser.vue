@@ -166,15 +166,18 @@
       <div v-if="loading" class="loading">
         <ProgressSpinner />
       </div>
-      <div v-else-if="error" class="error" role="alert">
-        <i class="pi pi-exclamation-circle error-icon" aria-hidden="true" />
-        <p class="error-text">{{ error }}</p>
+      <!-- 错误态：PrimeVue Message 统一 severity 样式与无障碍语义 -->
+      <div v-else-if="error" class="share-state-padding" role="alert">
+        <Message severity="error" :closable="false" class="share-inline-message">
+          {{ error }}
+        </Message>
       </div>
       <div v-else class="file-list">
         <!-- 空目录提示 -->
-        <div v-if="entries.length === 0" class="empty-state">
-          <i class="pi pi-inbox empty-state-icon" aria-hidden="true" />
-          <p class="empty-state-text">此目录为空</p>
+        <div v-if="entries.length === 0" class="share-empty-wrap">
+          <Message severity="secondary" :closable="false" class="share-empty-message">
+            此目录为空
+          </Message>
         </div>
         <div
           v-for="entry in entries"
@@ -263,6 +266,7 @@ import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import Menubar from 'primevue/menubar'
 import Menu from 'primevue/menu'
+import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
 import type { MenuItem } from 'primevue/menuitem'
 import { isShareDarkMode, toggleShareDarkMode } from '../theme'
@@ -949,79 +953,28 @@ onMounted(async () => {
   align-items: center;
 }
 
-/* 错误态：独立提示块，避免整段 JSON/长文案贴在白底上难以辨认 */
-.error {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
+/* 错误/空状态：外层留白，内层交给 PrimeVue Message */
+.share-state-padding {
   margin: 1rem 1.25rem 1.25rem;
-  padding: 1rem 1.1rem;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--p-red-500) 32%, transparent);
-  background: color-mix(in srgb, var(--p-red-500) 10%, var(--p-surface-0));
-  color: var(--p-red-600);
 }
 
-.error-icon {
-  flex-shrink: 0;
-  margin-top: 0.15rem;
-  font-size: 1.25rem;
-  color: var(--p-red-500);
+.share-inline-message {
+  width: 100%;
 }
 
-.error-text {
-  margin: 0;
-  line-height: 1.5;
-  font-size: 0.95rem;
+.share-empty-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 2rem 1.25rem 2.5rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  .error {
-    background: color-mix(in srgb, var(--p-red-500) 14%, var(--p-surface-900));
-    color: var(--p-red-300);
-    border-color: color-mix(in srgb, var(--p-red-400) 35%, transparent);
-  }
-
-  .error-icon {
-    color: var(--p-red-400);
-  }
-}
-
-:global(html.share-dark) .error {
-  background: color-mix(in srgb, var(--p-red-500) 14%, var(--p-surface-900));
-  color: var(--p-red-300);
-  border-color: color-mix(in srgb, var(--p-red-400) 35%, transparent);
-}
-
-:global(html.share-dark) .error-icon {
-  color: var(--p-red-400);
+.share-empty-message {
+  max-width: 28rem;
+  width: 100%;
 }
 
 .file-list {
   padding: 0;
-}
-
-/* 空目录：居中、弱化色、保证与卡片背景对比可读 */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 3rem 1.5rem;
-  gap: 0.75rem;
-  text-align: center;
-}
-
-.empty-state-icon {
-  font-size: 2.75rem;
-  color: var(--p-text-muted-color);
-  opacity: 0.9;
-}
-
-.empty-state-text {
-  margin: 0;
-  font-size: 1rem;
-  color: var(--p-text-muted-color);
 }
 
 .file-item {
