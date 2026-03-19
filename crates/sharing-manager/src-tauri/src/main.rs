@@ -2,7 +2,8 @@
 //!
 //! 系统托盘、管理窗口、命令注册与事件处理。
 
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// 调试/发布均不弹出控制台窗口（cargo build 默认 debug 亦生效）
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 use tauri::{
     menu::{Menu, MenuItem},

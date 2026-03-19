@@ -4,9 +4,18 @@
 
 use sharing_core::Config;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use tokio::sync::oneshot;
 
 /// 服务运行状态（原子布尔，供多线程安全访问）
 static SERVER_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// 优雅关闭信号：`stop_server` 取走 `Sender` 并 `send(())`，serve 任务在 `rx.await` 后结束并释放端口
+static SHUTDOWN_TX: OnceLock<Mutex<Option<oneshot::Sender<()>>>> = OnceLock::new();
+
+fn shutdown_tx_mutex() -> &'static Mutex<Option<oneshot::Sender<()>>> {
+    SHUTDOWN_TX.get_or_init(|| Mutex::new(None))
+}
 
 /// 获取当前配置
 ///
@@ -62,11 +71,29 @@ pub async fn start_server() -> Result<String, String> {
 
     let app = sharing_server::create_router(config);
 
-    // 在后台 spawn 服务任务
+    // 每次启动新建 oneshot：关闭方持 Sender，serve 任务持 Receiver
+    let (tx, rx) = oneshot::channel::<()>();
+    {
+        let mut slot = shutdown_tx_mutex()
+            .lock()
+            .map_err(|_| "内部错误：关闭通道锁中毒".to_string())?;
+        *slot = Some(tx);
+    }
+
+    // 在 bind 成功后再标为运行中，避免失败时误占「运行」状态
+    SERVER_RUNNING.store(true, Ordering::SeqCst);
+
     tokio::spawn(async move {
-        SERVER_RUNNING.store(true, Ordering::SeqCst);
-        let _ = axum::serve(listener, app).await;
+        let graceful = async move {
+            let _ = rx.await;
+        };
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(graceful)
+            .await;
         SERVER_RUNNING.store(false, Ordering::SeqCst);
+        if let Ok(mut g) = shutdown_tx_mutex().lock() {
+            *g = None;
+        }
     });
 
     Ok(format!("http://{}", addr))
@@ -74,17 +101,23 @@ pub async fn start_server() -> Result<String, String> {
 
 /// 停止共享服务
 ///
-/// 当前实现：服务运行在 spawn 的任务中，无法直接 abort。
-/// 可通过重启应用或后续引入 shutdown 机制实现。
+/// 通过 oneshot 触发 `with_graceful_shutdown`，真正结束 `axum::serve` 并释放监听端口。
+/// 若关闭信号已发出但服务尚未完全退出，`Sender` 已被取走，返回提示避免重复操作。
 #[tauri::command]
 pub fn stop_server() -> Result<(), String> {
     if !SERVER_RUNNING.load(Ordering::SeqCst) {
         return Err("服务未在运行".to_string());
     }
-    // 注意：当前 axum 服务在独立任务中运行，此处仅更新状态标记
-    // 完整停止需要引入 axum 的 graceful shutdown 或通过进程管理实现
-    SERVER_RUNNING.store(false, Ordering::SeqCst);
-    Ok(())
+    let mut slot = shutdown_tx_mutex()
+        .lock()
+        .map_err(|_| "内部错误：关闭通道锁中毒".to_string())?;
+    match slot.take() {
+        Some(tx) => {
+            let _ = tx.send(());
+            Ok(())
+        }
+        None => Err("正在关闭服务，请稍候再试".to_string()),
+    }
 }
 
 /// 获取服务运行状态
