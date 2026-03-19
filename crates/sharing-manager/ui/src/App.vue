@@ -25,10 +25,13 @@ import Tag from 'primevue/tag'
 import Toolbar from 'primevue/toolbar'
 import Listbox from 'primevue/listbox'
 import Select from 'primevue/select'
-import Fieldset from 'primevue/fieldset'
 import Toast from 'primevue/toast'
 import DatePicker from 'primevue/datepicker'
 import ConfirmDialog from 'primevue/confirmdialog'
+import FloatLabel from 'primevue/floatlabel'
+import InputGroup from 'primevue/inputgroup'
+import InputGroupAddon from 'primevue/inputgroupaddon'
+import TreeSelect from 'primevue/treeselect'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 
@@ -37,15 +40,18 @@ import {
   buildMainVfsTreeTableRoots,
   expandedKeysForMainVfsTable,
 } from '@/lib/mainVfsTreeTable'
+import { buildVfsDetailTreeTableRoots, type VfsDetailTreeRowData } from '@/lib/detailVfsTreeTable'
 import {
-  buildPathToMountIndex,
-  checkMountOverlap,
-  mountsToTree,
-  normalizePath,
-  sortTreeChildren,
-} from '@/lib/vfsTree'
+  EXTENSION_CATEGORY_TREE,
+  extListToTreeKeys,
+  mergeExtLists,
+  partitionExtsForTree,
+  treeKeysToExtList,
+  type ExtTreeSelectionKeys,
+} from '@/lib/extPermissionTree'
+import { checkMountOverlap, mountsToTree, normalizePath, sortTreeChildren } from '@/lib/vfsTree'
 import type { DirPermissions, TreeNode, VirtualFileSystem } from '@/types/config'
-import TreeTableRow from '@/components/TreeTableRow.vue'
+import type { TreeNode as PrimeTreeNode } from 'primevue/treenode'
 import MainVfsPermissionIcons from '@/components/MainVfsPermissionIcons.vue'
 
 const toast = useToast()
@@ -90,9 +96,9 @@ const mainVfsExpandedKeys = ref<Record<string, boolean>>({})
 const currentEditingVfsIndex = ref(-1)
 const selectedTreePath = ref('/')
 
-/** 节点配置弹窗 */
+/** 节点配置弹窗：`new-mount` 表示刚选完真实路径、尚未写入配置的挂载 */
 const nodeConfigVisible = ref(false)
-const nodeConfigMode = ref<'mount' | 'vdir'>('mount')
+const nodeConfigMode = ref<'mount' | 'vdir' | 'new-mount'>('mount')
 const nodeConfigVfsIndex = ref(-1)
 const nodeConfigMountIndex = ref(-1)
 const vdirConfigPath = ref('')
@@ -102,12 +108,33 @@ const ncAccess = ref('')
 /** 挂载节点有效期，DatePicker 使用 Date，vdir 无此字段故为 null */
 const ncExpires = ref<Date | null>(null)
 const ncRealPathDisplay = ref('')
+/**
+ * 新建挂载：在系统选择器返回后暂存父路径与真实路径；
+ * 用户点保存时才 push 到 `mounts`。
+ */
+const pendingNewMount = ref<{
+  parentPath: string
+  pick: { path: string; is_file: boolean }
+} | null>(null)
+
+/** 详情页 TreeTable 展开状态 */
+const detailVfsExpandedKeys = ref<Record<string, boolean>>({})
 
 /** 权限弹窗 */
 const permsVisible = ref(false)
 const permsEditVfsIndex = ref(-1)
 const permsEditMountIndex = ref(-1)
+/** 当前编辑的挂载是否为文件映射（用于隐藏目录专属权限块） */
+const permsEditIsFile = ref(false)
 const permsForm = ref<DirPermissions>(defaultPerms())
+
+/** 扩展名白名单 / 预览：TreeSelect 勾选键与自定义逗号串（仅白名单，无黑名单） */
+const uploadWhitelistTreeKeys = ref<ExtTreeSelectionKeys>({})
+const downloadWhitelistTreeKeys = ref<ExtTreeSelectionKeys>({})
+const previewExtTreeKeys = ref<ExtTreeSelectionKeys>({})
+const permUploadCustomStr = ref('')
+const permDownloadCustomStr = ref('')
+const permPreviewCustomStr = ref('')
 
 /** 新建虚拟目录 */
 const vdirModalVisible = ref(false)
@@ -122,12 +149,6 @@ const treeForDetail = computed<TreeNode | null>(() => {
   const tree = mountsToTree(vfs.mounts || [], vfs.virtual_dirs || [])
   sortTreeChildren(tree)
   return tree
-})
-
-const pathToMountDetail = computed(() => {
-  if (currentEditingVfsIndex.value < 0) return new Map<string, number>()
-  const vfs = virtualFileSystems.value[currentEditingVfsIndex.value]
-  return buildPathToMountIndex(vfs?.mounts || [])
 })
 
 const vfsDetailTitle = computed(() => {
@@ -299,7 +320,7 @@ function openVirtualDirModal(vfsIndex: number, parentPath: string): void {
 function addVirtualDirWithId(): void {
   const rawName = vdirNewId.value.trim()
   if (!rawName) {
-    toast.add({ severity: 'warn', summary: '提示', detail: '请输入目录 ID' })
+    toast.add({ severity: 'warn', summary: '提示', detail: '请输入路径名' })
     return
   }
   const id = rawName.replace(/[/\\]/g, '_')
@@ -323,53 +344,110 @@ function addVirtualDirWithId(): void {
   void saveConfigSilent()
 }
 
-async function addMount(vfsIndex: number, parentPath: string): Promise<void> {
+/**
+ * 挂载目录：先弹出系统文件夹选择器，再打开配置窗，保存后写入配置。
+ */
+async function addMountDirectory(vfsIndex: number, parentPath: string): Promise<void> {
   selectedTreePath.value = parentPath || '/'
   try {
-    const res = await invoke<{ path: string; is_file: boolean } | null>('open_mount_target_dialog')
+    const res = await invoke<{ path: string; is_file: boolean } | null>('open_mount_folder_dialog')
     if (!res?.path) return
-    const name = res.path.replace(/^.*[/\\]/, '') || 'mount'
-    const parent = parentPath === '/' ? '' : String(parentPath).replace(/\/$/, '')
-    const virtualPath = parent ? parent + '/' + name : '/' + name
-    const vfs = virtualFileSystems.value[vfsIndex]
-    const overlap = checkMountOverlap(virtualPath, vfs.mounts, -1)
-    if (overlap) {
-      confirm.require({
-        message: `路径 "${virtualPath}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`,
-        header: '路径覆盖确认',
-        accept: () => doAddMount(vfsIndex, res, parent, name, virtualPath, vfs),
-      })
-      return
-    }
-    await doAddMount(vfsIndex, res, parent, name, virtualPath, vfs)
+    openNewMountConfig(vfsIndex, parentPath || '/', { path: res.path, is_file: false })
   } catch (e) {
     toast.add({ severity: 'error', summary: '选择失败', detail: String(e) })
   }
 }
 
-/** 挂载目标选择后实际执行添加（供 addMount 直接调用或 confirm 后调用） */
-async function doAddMount(
-  _vfsIndex: number,
-  res: { path: string; is_file: boolean },
-  _parent: string,
-  _name: string,
-  virtualPath: string,
-  vfs: (typeof virtualFileSystems.value)[0]
-): Promise<void> {
+/**
+ * 挂载文件：先弹出系统文件选择器，再打开配置窗，保存后写入配置。
+ */
+async function addMountFile(vfsIndex: number, parentPath: string): Promise<void> {
+  selectedTreePath.value = parentPath || '/'
+  try {
+    const res = await invoke<{ path: string; is_file: boolean } | null>('open_mount_file_dialog')
+    if (!res?.path) return
+    openNewMountConfig(vfsIndex, parentPath || '/', { path: res.path, is_file: true })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: '选择失败', detail: String(e) })
+  }
+}
+
+/**
+ * 新建挂载：选择器返回后打开配置弹窗（尚未写入 `mounts`）。
+ */
+function openNewMountConfig(
+  vfsIndex: number,
+  parentPath: string,
+  pick: { path: string; is_file: boolean },
+): void {
+  const baseName = pick.path.replace(/^.*[/\\]/, '') || 'mount'
+  nodeConfigMode.value = 'new-mount'
+  nodeConfigVfsIndex.value = vfsIndex
+  nodeConfigMountIndex.value = -1
+  vdirConfigPath.value = ''
+  pendingNewMount.value = { parentPath, pick: { path: pick.path, is_file: !!pick.is_file } }
+  ncId.value = baseName.replace(/[/\\]/g, '_')
+  ncName.value = ''
+  ncAccess.value = ''
+  ncExpires.value = null
+  ncRealPathDisplay.value = pick.path
+  nodeConfigVisible.value = true
+}
+
+/** 将新建挂载写入配置（含路径覆盖确认） */
+async function saveNewMount(): Promise<void> {
+  const vi = nodeConfigVfsIndex.value
+  const pend = pendingNewMount.value
+  if (vi < 0 || !pend) return
+  const vfs = virtualFileSystems.value[vi]
+  if (!vfs) return
+
+  const idRaw = ncId.value.trim()
+  if (!idRaw) {
+    toast.add({ severity: 'warn', summary: '提示', detail: '请填写路径名' })
+    return
+  }
+  const id = idRaw.replace(/[/\\]/g, '_')
+  const parentSeg = pend.parentPath === '/' ? '' : String(pend.parentPath).replace(/\/$/, '')
+  const virtualPath = parentSeg ? `${parentSeg}/${id}` : `/${id}`
+
+  const overlap = checkMountOverlap(virtualPath, vfs.mounts, -1)
+  if (overlap) {
+    confirm.require({
+      message: `路径 "${virtualPath}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`,
+      header: '路径覆盖确认',
+      accept: () => void commitNewMountRow(vi, virtualPath),
+    })
+    return
+  }
+  await commitNewMountRow(vi, virtualPath)
+}
+
+/** 真正 push 挂载行并持久化 */
+async function commitNewMountRow(vi: number, virtualPath: string): Promise<void> {
+  const vfs = virtualFileSystems.value[vi]
+  const pend = pendingNewMount.value
+  if (!vfs || !pend) return
   vfs.mounts.push({
     virtual_path: virtualPath,
-    real_path: res.path,
-    real_is_file: !!res.is_file,
-    name: null,
+    real_path: pend.pick.path,
+    real_is_file: !!pend.pick.is_file,
+    name: ncName.value.trim() || null,
     enabled: true,
-    access_code: null,
-    expires_at: null,
+    access_code: ncAccess.value.trim() || null,
+    expires_at: ncExpires.value ? ncExpires.value.toISOString().slice(0, 19) + 'Z' : null,
     permissions: defaultPerms(),
   })
+  nodeConfigVisible.value = false
+  pendingNewMount.value = null
+  nodeConfigVfsIndex.value = -1
+  nodeConfigMountIndex.value = -1
+  nodeConfigMode.value = 'mount'
   await saveConfigSilent()
 }
 
 function openNodeConfigModal(vfsIndex: number, mountIndex: number): void {
+  pendingNewMount.value = null
   nodeConfigMode.value = 'mount'
   nodeConfigVfsIndex.value = vfsIndex
   nodeConfigMountIndex.value = mountIndex
@@ -389,6 +467,7 @@ function openNodeConfigModal(vfsIndex: number, mountIndex: number): void {
 }
 
 function openVirtualDirConfigModal(vfsIndex: number, path: string): void {
+  pendingNewMount.value = null
   nodeConfigMode.value = 'vdir'
   nodeConfigVfsIndex.value = vfsIndex
   nodeConfigMountIndex.value = -1
@@ -411,12 +490,35 @@ function openVirtualDirConfigModal(vfsIndex: number, path: string): void {
 
 async function browseMountRealPath(): Promise<void> {
   const vi = nodeConfigVfsIndex.value
+  if (vi < 0) return
+
+  if (nodeConfigMode.value === 'new-mount') {
+    const pend = pendingNewMount.value
+    if (!pend) return
+    const cmd = pend.pick.is_file ? 'open_mount_file_dialog' : 'open_mount_folder_dialog'
+    try {
+      const res = await invoke<{ path: string; is_file: boolean } | null>(cmd)
+      if (!res?.path) return
+      pendingNewMount.value = {
+        parentPath: pend.parentPath,
+        pick: { path: res.path, is_file: !!res.is_file },
+      }
+      ncRealPathDisplay.value = res.path
+      const base = res.path.replace(/^.*[/\\]/, '') || 'mount'
+      if (!ncId.value.trim()) ncId.value = base.replace(/[/\\]/g, '_')
+    } catch (e) {
+      toast.add({ severity: 'error', summary: '选择失败', detail: String(e) })
+    }
+    return
+  }
+
   const mi = nodeConfigMountIndex.value
-  if (vi < 0 || mi < 0) return
+  if (mi < 0) return
   try {
-    const res = await invoke<{ path: string; is_file: boolean } | null>('open_mount_target_dialog')
-    if (!res?.path) return
     const m = virtualFileSystems.value[vi].mounts[mi]
+    const cmd = m.real_is_file ? 'open_mount_file_dialog' : 'open_mount_folder_dialog'
+    const res = await invoke<{ path: string; is_file: boolean } | null>(cmd)
+    if (!res?.path) return
     m.real_path = res.path
     m.real_is_file = !!res.is_file
     ncRealPathDisplay.value = res.path
@@ -483,7 +585,7 @@ async function saveVirtualDirConfig(): Promise<void> {
       return (parentPath === '/' ? '' : parentPath.replace(/\/$/, '')) === pp
     })
     if (siblings.some((vd) => (vd.id || vd.path.split('/').pop()) === id)) {
-      toast.add({ severity: 'warn', summary: '验证失败', detail: '同级已存在相同 ID' })
+      toast.add({ severity: 'warn', summary: '验证失败', detail: '同级已存在相同路径名' })
       return
     }
     const oldPrefix = pathKey === '/' ? '/' : pathKey + '/'
@@ -524,10 +626,12 @@ function closeNodeConfig(): void {
   nodeConfigMountIndex.value = -1
   nodeConfigMode.value = 'mount'
   vdirConfigPath.value = ''
+  pendingNewMount.value = null
 }
 
 function confirmNodeConfig(): void {
-  if (nodeConfigMode.value === 'vdir') void saveVirtualDirConfig()
+  if (nodeConfigMode.value === 'new-mount') void saveNewMount()
+  else if (nodeConfigMode.value === 'vdir') void saveVirtualDirConfig()
   else void saveNodeConfig()
 }
 
@@ -535,17 +639,23 @@ function openPermsModal(vfsIndex: number, mountIndex: number): void {
   permsEditVfsIndex.value = vfsIndex
   permsEditMountIndex.value = mountIndex
   const mount = virtualFileSystems.value[vfsIndex]?.mounts?.[mountIndex]
+  permsEditIsFile.value = !!mount?.real_is_file
   const p = mount?.permissions || defaultPerms()
   permsForm.value = { ...defaultPerms(), ...p }
-  permsVisible.value = true
-}
 
-function parseExtList(s: string): string[] | null {
-  const arr = s
-    .split(',')
-    .map((x) => x.trim().toLowerCase())
-    .filter(Boolean)
-  return arr.length ? arr : null
+  const up = partitionExtsForTree(p.upload_allowed_ext)
+  uploadWhitelistTreeKeys.value = extListToTreeKeys(up.presetInTree)
+  permUploadCustomStr.value = up.customStr
+
+  const down = partitionExtsForTree(p.download_allowed_ext)
+  downloadWhitelistTreeKeys.value = extListToTreeKeys(down.presetInTree)
+  permDownloadCustomStr.value = down.customStr
+
+  const prev = partitionExtsForTree(p.preview_extensions)
+  previewExtTreeKeys.value = extListToTreeKeys(prev.presetInTree)
+  permPreviewCustomStr.value = prev.customStr
+
+  permsVisible.value = true
 }
 
 async function savePermsFromModal(): Promise<void> {
@@ -555,52 +665,60 @@ async function savePermsFromModal(): Promise<void> {
   const mount = virtualFileSystems.value[vi]?.mounts?.[mi]
   if (!mount) return
   const f = permsForm.value
-  mount.permissions = {
-    download: f.download,
-    dir_download: f.dir_download,
-    preview: f.preview,
-    upload: f.upload,
-    dir_upload: f.dir_upload,
-    delete: f.delete,
-    rename: f.rename,
-    move: f.move,
-    upload_max_file_mb: f.upload_max_file_mb,
-    upload_allowed_ext: f.upload_allowed_ext,
-    upload_denied_ext: f.upload_denied_ext,
-    download_allowed_ext: f.download_allowed_ext,
-    download_denied_ext: f.download_denied_ext,
-    dir_download_max_files: f.dir_download_max_files,
-    dir_download_max_size_mb: f.dir_download_max_size_mb,
-    preview_extensions: f.preview_extensions,
+  const isFile = !!mount.real_is_file
+
+  const uploadMerged = mergeExtLists(treeKeysToExtList(uploadWhitelistTreeKeys.value), permUploadCustomStr.value)
+  const downloadMerged = mergeExtLists(
+    treeKeysToExtList(downloadWhitelistTreeKeys.value),
+    permDownloadCustomStr.value,
+  )
+  const previewMerged = mergeExtLists(treeKeysToExtList(previewExtTreeKeys.value), permPreviewCustomStr.value)
+
+  if (isFile) {
+    mount.permissions = {
+      download: f.download,
+      dir_download: false,
+      preview: f.preview,
+      upload: false,
+      dir_upload: false,
+      delete: false,
+      rename: false,
+      move: false,
+      upload_max_file_mb: null,
+      upload_allowed_ext: null,
+      upload_denied_ext: null,
+      download_allowed_ext: null,
+      download_denied_ext: null,
+      dir_download_max_files: null,
+      dir_download_max_size_mb: null,
+      preview_extensions: previewMerged,
+    }
+  } else {
+    mount.permissions = {
+      download: f.download,
+      dir_download: f.dir_download,
+      preview: f.preview,
+      upload: f.upload,
+      dir_upload: f.dir_upload,
+      delete: f.delete,
+      rename: f.rename,
+      move: f.move,
+      upload_max_file_mb: f.upload_max_file_mb,
+      upload_allowed_ext: uploadMerged,
+      upload_denied_ext: null,
+      download_allowed_ext: downloadMerged,
+      download_denied_ext: null,
+      dir_download_max_files: f.dir_download_max_files,
+      dir_download_max_size_mb: f.dir_download_max_size_mb,
+      preview_extensions: previewMerged,
+    }
   }
   permsVisible.value = false
   await saveConfigSilent()
 }
 
-/** 权限表单里逗号分隔扩展名编辑用字符串 */
-const permUploadAllowedStr = ref('')
-const permUploadDeniedStr = ref('')
-const permDownloadAllowedStr = ref('')
-const permDownloadDeniedStr = ref('')
-const permPreviewExtStr = ref('')
-
-watch(permsVisible, (v) => {
-  if (v) {
-    const p = permsForm.value
-    permUploadAllowedStr.value = (p.upload_allowed_ext || []).join(', ')
-    permUploadDeniedStr.value = (p.upload_denied_ext || []).join(', ')
-    permDownloadAllowedStr.value = (p.download_allowed_ext || []).join(', ')
-    permDownloadDeniedStr.value = (p.download_denied_ext || []).join(', ')
-    permPreviewExtStr.value = (p.preview_extensions || []).join(', ')
-  }
-})
-
-async function applyPermsStringsAndSave(): Promise<void> {
-  permsForm.value.upload_allowed_ext = parseExtList(permUploadAllowedStr.value)
-  permsForm.value.upload_denied_ext = parseExtList(permUploadDeniedStr.value)
-  permsForm.value.download_allowed_ext = parseExtList(permDownloadAllowedStr.value)
-  permsForm.value.download_denied_ext = parseExtList(permDownloadDeniedStr.value)
-  permsForm.value.preview_extensions = parseExtList(permPreviewExtStr.value)
+/** 从 TreeSelect 与自定义框汇总后保存权限 */
+async function applyPermsFromWidgetsAndSave(): Promise<void> {
   await savePermsFromModal()
 }
 
@@ -813,6 +931,91 @@ function onVfsRowDblClick(e: { data: VirtualFileSystem; index: number }): void {
 
 function onPermsStub(): void {
   toast.add({ severity: 'info', summary: '该节点尚未挂载', detail: '无可配置文件系统权限' })
+}
+
+/** 详情页 TreeTable 数据源（单根，与主界面结构一致并带 mount 下标） */
+const detailVfsTableRoots = computed(() => {
+  if (currentEditingVfsIndex.value < 0) return []
+  const vfs = virtualFileSystems.value[currentEditingVfsIndex.value]
+  if (!vfs) return []
+  return buildVfsDetailTreeTableRoots(vfs)
+})
+
+watch(
+  [detailVfsTableRoots, currentEditingVfsIndex],
+  () => {
+    detailVfsExpandedKeys.value = expandedKeysForMainVfsTable(detailVfsTableRoots.value)
+  },
+  { flush: 'post' },
+)
+
+/** 行样式：根行无框感、过期淡化、选中描边 */
+function detailRowClass(node: PrimeTreeNode): Record<string, boolean> {
+  const d = node.data as VfsDetailTreeRowData | undefined
+  if (!d) return {}
+  return {
+    'vfs-detail-row--root': d.domainType === 'root',
+    'vfs-detail-row--expired': d.expired,
+    'vfs-detail-row--selected': !!d.path && selectedTreePath.value === d.path,
+  }
+}
+
+/**
+ * 按当前展开键深度优先列出「可见」行，与 TreeTable tbody 中 tr 顺序一致。
+ * （PrimeVue TreeTable 不把 node-click 向外 emit，故用 DOM 行下标反查节点。）
+ */
+function flattenVisibleDetailRows(
+  roots: PrimeTreeNode[],
+  expandedKeys: Record<string, boolean>,
+): PrimeTreeNode[] {
+  const out: PrimeTreeNode[] = []
+  function walk(n: PrimeTreeNode): void {
+    out.push(n)
+    const k = String(n.key ?? '')
+    if (n.children?.length && expandedKeys[k]) {
+      for (const c of n.children) walk(c)
+    }
+  }
+  for (const r of roots) walk(r)
+  return out
+}
+
+/** 从事件目标定位 tbody 行下标，解析为树节点 */
+function detailRowNodeFromEventTarget(target: EventTarget | null): PrimeTreeNode | null {
+  const el = target as HTMLElement | null
+  if (!el) return null
+  const tr = el.closest('tr')
+  /** PrimeVue 4 tbody 带 data-pc-section，比 class 更稳定 */
+  const tbody = tr?.closest('[data-pc-section="tbody"]')
+  if (!tr || !tbody) return null
+  const rows = [...tbody.querySelectorAll('tr')]
+  const idx = rows.indexOf(tr as HTMLTableRowElement)
+  if (idx < 0) return null
+  const visible = flattenVisibleDetailRows(detailVfsTableRoots.value, detailVfsExpandedKeys.value)
+  return visible[idx] ?? null
+}
+
+function onDetailTreeNativeClick(e: MouseEvent): void {
+  const node = detailRowNodeFromEventTarget(e.target)
+  const d = node?.data as VfsDetailTreeRowData | undefined
+  if (d?.path) selectedTreePath.value = d.path
+}
+
+/** 非根节点双击等同于点击配置（齿轮） */
+function onDetailTreeNativeDblClick(e: MouseEvent): void {
+  /** 避免在操作按钮上双击误触打开配置 */
+  if ((e.target as HTMLElement).closest('button, .p-button, .p-treetable-node-toggle-button')) return
+  const node = detailRowNodeFromEventTarget(e.target)
+  const d = node?.data as VfsDetailTreeRowData | undefined
+  if (!d || d.domainType === 'root') return
+  const vi = currentEditingVfsIndex.value
+  if (vi < 0) return
+  if (d.domainType === 'dir' || d.domainType === 'file') {
+    const mi = d.mountIndex
+    if (mi != null && mi >= 0) openNodeConfigModal(vi, mi)
+  } else if (d.domainType === 'vdir') {
+    openVirtualDirConfigModal(vi, d.path)
+  }
 }
 </script>
 
@@ -1065,34 +1268,40 @@ function onPermsStub(): void {
           <Card v-show="settingsPanel === 'service'">
             <template #title>服务配置</template>
             <template #content>
-              <!-- 监听与端口同一行；窄屏时由 flex-wrap 自动换行 -->
+              <!-- 监听与端口：InputGroup + FloatLabel（variant=on），窄屏自动换行 -->
               <div class="service-config-row flex flex-wrap align-items-end gap-3">
-                <div class="flex-1" style="min-width: 14rem">
-                  <label for="settings-listen-host" class="block mb-1">监听地址</label>
-                  <Select
-                    id="settings-listen-host"
-                    v-model="serverHost"
-                    :options="listenHostOptions"
-                    option-label="label"
-                    option-value="value"
-                    option-disabled="disabled"
-                    class="w-full"
-                    @update:model-value="onServerListenHostChange"
-                  />
-                </div>
-                <div class="service-config-port" style="min-width: 9rem">
-                  <label for="settings-server-port" class="block mb-1">端口</label>
-                  <InputNumber
-                    id="settings-server-port"
-                    v-model="serverPort"
-                    input-class="w-full"
-                    class="w-full"
-                    :min="1"
-                    :max="65535"
-                    :use-grouping="false"
-                    @blur="saveConfigSilent"
-                  />
-                </div>
+                <InputGroup class="flex-1" style="min-width: 14rem">
+                  <InputGroupAddon><i class="pi pi-server" aria-hidden="true" /></InputGroupAddon>
+                  <FloatLabel variant="on">
+                    <Select
+                      id="settings-listen-host"
+                      v-model="serverHost"
+                      :options="listenHostOptions"
+                      option-label="label"
+                      option-value="value"
+                      option-disabled="disabled"
+                      class="w-full"
+                      @update:model-value="onServerListenHostChange"
+                    />
+                    <label for="settings-listen-host">监听地址</label>
+                  </FloatLabel>
+                </InputGroup>
+                <InputGroup class="service-config-port" style="min-width: 10rem">
+                  <InputGroupAddon><i class="pi pi-hashtag" aria-hidden="true" /></InputGroupAddon>
+                  <FloatLabel variant="on">
+                    <InputNumber
+                      id="settings-server-port"
+                      v-model="serverPort"
+                      input-class="w-full"
+                      class="w-full"
+                      :min="1"
+                      :max="65535"
+                      :use-grouping="false"
+                      @blur="saveConfigSilent"
+                    />
+                    <label for="settings-server-port">端口</label>
+                  </FloatLabel>
+                </InputGroup>
               </div>
             </template>
           </Card>
@@ -1169,185 +1378,453 @@ function onPermsStub(): void {
       </div>
     </div>
 
-    <!-- VFS 详情 -->
+    <!-- VFS 详情：顶栏 + TreeTable（名称 / 映射 / 操作，无表头） -->
     <div v-show="currentView === 'vfsDetail'">
       <template v-if="treeForDetail">
-      <header class="manager-page-header" aria-label="虚拟文件系统详情顶栏">
-        <Button
-          icon="pi pi-arrow-left"
-          rounded
-          outlined
-          severity="secondary"
-          class="manager-page-header__back"
-          aria-label="返回"
-          @click="closeVfsDetail"
-        />
-        <div class="manager-page-header__text manager-page-header__text--grow">
-          <div class="flex align-items-center gap-2 flex-wrap w-full">
-            <span class="font-mono text-sm">{{ vfsDetailTitle }}</span>
-            <InputText
-              v-model="vfsDetailNameModel"
-              class="flex-1"
-              style="min-width: 12rem"
-              @blur="onVfsDetailNameBlur"
-            />
+        <header class="manager-page-header vfs-detail-page-header mb-4" aria-label="虚拟文件系统详情顶栏">
+          <Button
+            icon="pi pi-arrow-left"
+            rounded
+            outlined
+            severity="secondary"
+            class="manager-page-header__back"
+            aria-label="返回"
+            @click="closeVfsDetail"
+          />
+          <div class="flex align-items-center justify-content-between flex-wrap gap-3 w-full min-w-0 flex-1">
+            <div class="flex align-items-center flex-wrap gap-3 min-w-0">
+              <Tag :value="vfsDetailTitle" severity="secondary" class="vfs-detail-id-tag font-mono text-sm shrink-0" />
+              <InputGroup class="vfs-detail-name-inputgroup" style="width: 16rem; max-width: 100%; min-width: 12rem">
+                <InputGroupAddon><i class="pi pi-bookmark" aria-hidden="true" /></InputGroupAddon>
+                <FloatLabel variant="on">
+                  <InputText
+                    id="vfs-detail-display-name"
+                    v-model="vfsDetailNameModel"
+                    class="w-full"
+                    @blur="onVfsDetailNameBlur"
+                  />
+                  <label for="vfs-detail-display-name">名称</label>
+                </FloatLabel>
+              </InputGroup>
+            </div>
             <Button
+              label="清理无效挂载点"
               icon="pi pi-trash"
-              text
-              rounded
-              severity="secondary"
-              title="移除已过期挂载"
+              severity="danger"
+              class="vfs-detail-compact-btn shrink-0"
               @click="clearExpiredMounts"
             />
           </div>
-        </div>
-      </header>
+        </header>
 
-      <Card>
-        <template #title>文件树</template>
-        <template #content>
-          <p class="text-sm text-surface-600 mb-2">
-            在对应行点击「子目录」「挂载」；挂载时先选文件夹，若需挂载文件请先取消再选文件。
-          </p>
-          <div class="border-round border-1 border-surface-200 p-2">
-            <div
-              class="tree-table-row tree-table-row--root"
-              :class="{ selected: selectedTreePath === '/' }"
-              @click.self="selectedTreePath = '/'"
+        <Card class="vfs-detail-tree-card">
+          <template #content>
+            <p class="text-sm text-surface-600 mb-3">
+              先使用系统选择器选定路径，再在配置窗口中确认后生效；双击非根行可打开配置。
+            </p>
+            <div class="vfs-detail-treetable-wrap" @click="onDetailTreeNativeClick" @dblclick="onDetailTreeNativeDblClick">
+            <TreeTable
+              :value="detailVfsTableRoots"
+              v-model:expanded-keys="detailVfsExpandedKeys"
+              :show-headers="false"
+              :row-class="detailRowClass"
+              class="vfs-detail-treetable w-full"
             >
-              <span class="tree-table-label">📂 / （根）</span>
-              <span class="tree-table-actions" @click.stop>
-                <Button
-                  icon="pi pi-folder-plus"
-                  text
-                  rounded
-                  title="子目录"
-                  @click="openVirtualDirModal(currentEditingVfsIndex, '/')"
-                />
-                <Button
-                  icon="pi pi-link"
-                  text
-                  rounded
-                  title="挂载"
-                  @click="addMount(currentEditingVfsIndex, '/')"
-                />
-              </span>
+              <Column class="vfs-detail-col-name" expander>
+                <template #body="{ node }">
+                  <span
+                    class="vfs-detail-name-cell"
+                    :class="{ 'vfs-detail-name-cell--expired': node.data?.expired }"
+                  >
+                    <Tag v-if="node.data?.domainType === 'root'" value="根目录" severity="info" />
+                    <Tag
+                      v-else-if="node.data?.domainType === 'vdir'"
+                      value="虚拟"
+                      severity="secondary"
+                    />
+                    <Tag
+                      v-else-if="node.data?.domainType === 'dir'"
+                      value="目录映射"
+                      severity="success"
+                    />
+                    <Tag
+                      v-else-if="node.data?.domainType === 'file'"
+                      value="文件映射"
+                      severity="warn"
+                    />
+                    <span class="vfs-detail-name-cell__text">{{ node.label }}</span>
+                    <i
+                      v-if="node.data?.accessCode"
+                      class="pi pi-lock vfs-detail-lock"
+                      title="需要访问码"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </template>
+              </Column>
+              <Column class="vfs-detail-col-map">
+                <template #body="{ node }">
+                  <span
+                    v-if="node.data?.domainType === 'dir' || node.data?.domainType === 'file'"
+                    v-tooltip.top="node.data?.realPath || ''"
+                    class="vfs-detail-map-path font-mono text-sm text-surface-500"
+                  >
+                    {{ node.data?.realPath || '—' }}
+                  </span>
+                </template>
+              </Column>
+              <Column class="vfs-detail-col-actions text-right">
+                <template #body="{ node }">
+                  <span class="vfs-detail-actions flex justify-content-end flex-wrap gap-1" @click.stop>
+                    <template
+                      v-if="
+                        node.data?.domainType === 'root' ||
+                        node.data?.domainType === 'vdir' ||
+                        node.data?.domainType === 'dir'
+                      "
+                    >
+                      <Button
+                        icon="pi pi-folder-plus"
+                        label="子目录"
+                        class="vfs-detail-compact-btn"
+                        title="子目录"
+                        @click="openVirtualDirModal(currentEditingVfsIndex, node.data.path)"
+                      />
+                      <Button
+                        icon="pi pi-folder"
+                        label="挂载目录"
+                        class="vfs-detail-compact-btn"
+                        title="挂载目录"
+                        @click="addMountDirectory(currentEditingVfsIndex, node.data.path)"
+                      />
+                      <Button
+                        icon="pi pi-file"
+                        label="挂载文件"
+                        class="vfs-detail-compact-btn"
+                        title="挂载文件"
+                        @click="addMountFile(currentEditingVfsIndex, node.data.path)"
+                      />
+                    </template>
+                    <Button
+                      v-if="node.data?.mountIndex != null && node.data.mountIndex >= 0"
+                      class="vfs-detail-compact-btn"
+                      title="权限"
+                      aria-label="权限"
+                      @click="openPermsModal(currentEditingVfsIndex, node.data.mountIndex)"
+                    >
+                      <template #icon>
+                        <ManagerPermSvg name="perm-shield" class="tree-table-perm-btn-icon" />
+                      </template>
+                    </Button>
+                    <Button
+                      v-else-if="node.data?.domainType === 'vdir'"
+                      class="vfs-detail-compact-btn"
+                      title="该节点尚未挂载，无可配置文件系统权限"
+                      aria-label="权限（不可用）"
+                      @click="onPermsStub"
+                    >
+                      <template #icon>
+                        <ManagerPermSvg name="perm-shield" class="tree-table-perm-btn-icon" />
+                      </template>
+                    </Button>
+                    <Button
+                      v-if="node.data?.mountIndex != null && node.data.mountIndex >= 0"
+                      icon="pi pi-cog"
+                      class="vfs-detail-compact-btn"
+                      title="配置"
+                      aria-label="配置"
+                      @click="openNodeConfigModal(currentEditingVfsIndex, node.data.mountIndex)"
+                    />
+                    <Button
+                      v-else-if="node.data?.domainType === 'vdir'"
+                      icon="pi pi-cog"
+                      class="vfs-detail-compact-btn"
+                      title="配置"
+                      aria-label="配置"
+                      @click="openVirtualDirConfigModal(currentEditingVfsIndex, node.data.path)"
+                    />
+                    <Button
+                      v-if="node.data?.path && node.data.path !== '/'"
+                      icon="pi pi-trash"
+                      severity="danger"
+                      class="vfs-detail-compact-btn"
+                      title="删除"
+                      aria-label="删除"
+                      @click="removeTreeNode(node.data.path)"
+                    />
+                  </span>
+                </template>
+              </Column>
+            </TreeTable>
             </div>
-            <TreeTableRow
-              v-for="c in [...(treeForDetail.children || [])].sort((a, b) => (a.id || '').localeCompare(b.id || ''))"
-              :key="c.path"
-              :node="c"
-              :depth="0"
-              :vfs-index="currentEditingVfsIndex"
-              :path-to-mount="pathToMountDetail"
-              :selected-path="selectedTreePath"
-              @select-path="(p) => (selectedTreePath = p)"
-              @add-vdir="openVirtualDirModal"
-              @add-mount="addMount"
-              @open-perms="openPermsModal"
-              @open-node-config="openNodeConfigModal"
-              @open-vdir-config="openVirtualDirConfigModal"
-              @perms-stub="onPermsStub"
-              @remove-node="removeTreeNode"
-            />
-          </div>
-        </template>
-      </Card>
+          </template>
+        </Card>
       </template>
     </div>
 
     <!-- 创建虚拟目录 -->
-    <Dialog v-model:visible="vdirModalVisible" header="创建虚拟目录" modal style="width: 22rem">
-      <p class="text-sm text-surface-600 mb-2">路径段 ID，同级唯一（不可用 / 与 \\）。</p>
-      <label class="block mb-1">目录 ID</label>
-      <InputText v-model="vdirNewId" class="w-full" placeholder="例如 docs、media" @keydown.enter="addVirtualDirWithId" />
+    <Dialog v-model:visible="vdirModalVisible" header="创建虚拟目录" modal style="width: min(28rem, 96vw)">
+      <p class="text-sm text-surface-600 mb-3">
+        路径段名称，同级唯一（不可用 <code>/</code> 与 <code>\</code>）。
+      </p>
+      <InputGroup class="w-full">
+        <InputGroupAddon><i class="pi pi-folder" aria-hidden="true" /></InputGroupAddon>
+        <FloatLabel variant="on">
+          <InputText
+            id="vdir-new-path-name"
+            v-model="vdirNewId"
+            class="w-full"
+            placeholder="例如 docs、media"
+            @keydown.enter="addVirtualDirWithId"
+          />
+          <label for="vdir-new-path-name">路径名</label>
+        </FloatLabel>
+      </InputGroup>
       <template #footer>
         <Button label="取消" text @click="vdirModalVisible = false" />
         <Button label="创建" @click="addVirtualDirWithId" />
       </template>
     </Dialog>
 
-    <!-- 节点 / 虚拟目录 配置 -->
+    <!-- 节点 / 虚拟目录 / 新建挂载 配置 -->
     <Dialog
       v-model:visible="nodeConfigVisible"
       header="配置"
       modal
-      style="width: min(32rem, 95vw)"
+      style="width: min(50rem, 96vw)"
       @hide="closeNodeConfig"
     >
-      <div class="flex flex-column gap-3">
-        <div>
-          <label class="block mb-1">目录 ID</label>
-          <InputText v-model="ncId" class="w-full" />
-        </div>
-        <div>
-          <label class="block mb-1">名称</label>
-          <InputText v-model="ncName" class="w-full" />
-        </div>
-        <div>
-          <label class="block mb-1">访问码</label>
-          <InputText v-model="ncAccess" class="w-full" placeholder="可选" />
-        </div>
-        <div v-if="nodeConfigMode === 'mount'">
-          <label class="block mb-1">有效时间</label>
-          <DatePicker v-model="ncExpires" show-time hour-format="24" class="w-full" />
-        </div>
-        <div v-if="nodeConfigMode === 'mount'" class="flex align-items-center gap-2">
-          <span class="text-sm">真实路径: {{ ncRealPathDisplay }}</span>
-          <Button icon="pi pi-folder-open" text rounded title="重新选择" @click="browseMountRealPath" />
-        </div>
+      <div class="vfs-node-config-grid">
+        <InputGroup class="vfs-node-config-grid__cell">
+          <InputGroupAddon><i class="pi pi-sitemap" aria-hidden="true" /></InputGroupAddon>
+          <FloatLabel variant="on">
+            <InputText id="nc-path-name" v-model="ncId" class="w-full" />
+            <label for="nc-path-name">路径名</label>
+          </FloatLabel>
+        </InputGroup>
+        <InputGroup class="vfs-node-config-grid__cell">
+          <InputGroupAddon><i class="pi pi-tag" aria-hidden="true" /></InputGroupAddon>
+          <FloatLabel variant="on">
+            <InputText id="nc-display-name" v-model="ncName" class="w-full" />
+            <label for="nc-display-name">名称</label>
+          </FloatLabel>
+        </InputGroup>
+        <InputGroup class="vfs-node-config-grid__cell">
+          <InputGroupAddon><i class="pi pi-lock" aria-hidden="true" /></InputGroupAddon>
+          <FloatLabel variant="on">
+            <InputText id="nc-access-code" v-model="ncAccess" class="w-full" />
+            <label for="nc-access-code">访问码</label>
+          </FloatLabel>
+        </InputGroup>
+        <InputGroup v-if="nodeConfigMode !== 'vdir'" class="vfs-node-config-grid__cell">
+          <InputGroupAddon><i class="pi pi-calendar" aria-hidden="true" /></InputGroupAddon>
+          <FloatLabel variant="on">
+            <DatePicker
+              input-id="nc-expires"
+              v-model="ncExpires"
+              show-time
+              hour-format="24"
+              class="w-full"
+              input-class="w-full"
+            />
+            <label for="nc-expires">有效时间</label>
+          </FloatLabel>
+        </InputGroup>
+        <InputGroup
+          v-if="nodeConfigMode === 'mount' || nodeConfigMode === 'new-mount'"
+          class="vfs-node-config-grid__cell vfs-node-config-grid__cell--full"
+        >
+          <InputGroupAddon><i class="pi pi-folder-open" aria-hidden="true" /></InputGroupAddon>
+          <FloatLabel variant="on">
+            <InputText id="nc-real-path" v-model="ncRealPathDisplay" class="w-full" disabled />
+            <label for="nc-real-path">映射路径</label>
+          </FloatLabel>
+          <Button
+            icon="pi pi-external-link"
+            v-tooltip.top="'重新选择磁盘路径'"
+            class="vfs-detail-compact-btn"
+            title="重新选择"
+            aria-label="重新选择映射路径"
+            @click="browseMountRealPath"
+          />
+        </InputGroup>
       </div>
       <template #footer>
         <Button label="取消" text @click="closeNodeConfig" />
-        <Button label="确定" @click="confirmNodeConfig" />
+        <Button label="保存" @click="confirmNodeConfig" />
       </template>
     </Dialog>
 
-    <!-- 权限 -->
-    <Dialog v-model:visible="permsVisible" header="权限配置" modal style="width: min(36rem, 96vw)">
-      <div class="flex flex-column gap-3 text-sm">
-        <Fieldset legend="基本权限" class="mb-0">
-          <div class="flex flex-column gap-2">
+    <!-- 权限：白名单 + TreeSelect；文件映射仅基本权限（无目录下载） -->
+    <Dialog v-model:visible="permsVisible" header="权限配置" modal style="width: min(60rem, 98vw)">
+      <div class="vfs-perms-form text-sm">
+        <div class="vfs-perms-section">
+          <div class="vfs-perms-section-title">基本权限</div>
+          <div class="flex flex-row flex-wrap gap-4">
             <label class="flex align-items-center gap-2">
               <Checkbox v-model="permsForm.download" binary /> 文件下载
             </label>
-            <label class="flex align-items-center gap-2">
+            <label v-if="!permsEditIsFile" class="flex align-items-center gap-2">
               <Checkbox v-model="permsForm.dir_download" binary /> 目录下载
             </label>
             <label class="flex align-items-center gap-2">
               <Checkbox v-model="permsForm.preview" binary /> 预览
             </label>
           </div>
-        </Fieldset>
-        <Fieldset legend="写入权限" class="mb-0">
-          <div class="flex flex-column gap-2">
-            <label class="flex align-items-center gap-2"><Checkbox v-model="permsForm.upload" binary /> 文件上传</label>
-            <label class="flex align-items-center gap-2"><Checkbox v-model="permsForm.dir_upload" binary /> 目录上传</label>
-            <label class="flex align-items-center gap-2"><Checkbox v-model="permsForm.delete" binary /> 删除</label>
-            <label class="flex align-items-center gap-2"><Checkbox v-model="permsForm.rename" binary /> 重命名</label>
-            <label class="flex align-items-center gap-2"><Checkbox v-model="permsForm.move" binary /> 移动</label>
+        </div>
+
+        <div v-if="!permsEditIsFile" class="vfs-perms-section">
+          <div class="vfs-perms-section-title">写入权限</div>
+          <div class="flex flex-row flex-wrap gap-4">
+            <label class="flex align-items-center gap-2">
+              <Checkbox v-model="permsForm.upload" binary /> 文件上传
+            </label>
+            <label class="flex align-items-center gap-2">
+              <Checkbox v-model="permsForm.dir_upload" binary /> 目录上传
+            </label>
+            <label class="flex align-items-center gap-2">
+              <Checkbox v-model="permsForm.delete" binary /> 删除
+            </label>
+            <label class="flex align-items-center gap-2">
+              <Checkbox v-model="permsForm.rename" binary /> 重命名
+            </label>
+            <label class="flex align-items-center gap-2">
+              <Checkbox v-model="permsForm.move" binary /> 移动
+            </label>
           </div>
-        </Fieldset>
-        <Fieldset legend="上传限制" class="mb-0">
-          <InputNumber v-model="permsForm.upload_max_file_mb" class="w-full mb-2" placeholder="单文件最大 MB" :min="0" />
-          <InputText v-model="permUploadAllowedStr" class="w-full mb-2" placeholder="上传白名单，逗号分隔" />
-          <InputText v-model="permUploadDeniedStr" class="w-full" placeholder="上传黑名单" />
-        </Fieldset>
-        <Fieldset legend="下载限制" class="mb-0">
-          <InputText v-model="permDownloadAllowedStr" class="w-full mb-2" placeholder="下载白名单" />
-          <InputText v-model="permDownloadDeniedStr" class="w-full" placeholder="下载黑名单" />
-        </Fieldset>
-        <Fieldset legend="目录下载限制" class="mb-0">
-          <InputNumber v-model="permsForm.dir_download_max_files" class="w-full mb-2" :min="0" placeholder="最大文件数" />
-          <InputNumber v-model="permsForm.dir_download_max_size_mb" class="w-full" :min="0" placeholder="最大总大小 MB" />
-        </Fieldset>
-        <Fieldset legend="预览扩展名" class="mb-0">
-          <InputText v-model="permPreviewExtStr" class="w-full" placeholder="逗号分隔" />
-        </Fieldset>
+        </div>
+
+        <div v-if="!permsEditIsFile" class="vfs-perms-grid">
+          <div class="vfs-perms-section">
+            <div class="vfs-perms-section-title">上传白名单</div>
+            <InputGroup class="w-full mb-2">
+              <InputGroupAddon><i class="pi pi-upload" aria-hidden="true" /></InputGroupAddon>
+              <FloatLabel variant="on">
+                <InputNumber
+                  id="perm-upload-max-mb"
+                  v-model="permsForm.upload_max_file_mb"
+                  class="w-full"
+                  input-class="w-full"
+                  :min="0"
+                  :use-grouping="false"
+                />
+                <label for="perm-upload-max-mb">单文件最大</label>
+              </FloatLabel>
+              <InputGroupAddon>MB</InputGroupAddon>
+            </InputGroup>
+            <FloatLabel variant="on" class="w-full block mb-2">
+              <TreeSelect
+                input-id="perm-upload-ext-tree"
+                v-model="uploadWhitelistTreeKeys"
+                :options="EXTENSION_CATEGORY_TREE"
+                selection-mode="checkbox"
+                filter
+                filter-mode="lenient"
+                display="chip"
+                class="w-full"
+                :pt="{ root: { class: 'w-full' } }"
+              />
+              <label for="perm-upload-ext-tree">预置扩展名（勾选）</label>
+            </FloatLabel>
+            <InputGroup class="w-full">
+              <InputGroupAddon><i class="pi pi-pencil" aria-hidden="true" /></InputGroupAddon>
+              <FloatLabel variant="on">
+                <InputText id="perm-upload-custom" v-model="permUploadCustomStr" class="w-full" />
+                <label for="perm-upload-custom">自定义扩展名（逗号分隔）</label>
+              </FloatLabel>
+            </InputGroup>
+          </div>
+
+          <div class="vfs-perms-section">
+            <div class="vfs-perms-section-title">下载白名单</div>
+            <FloatLabel variant="on" class="w-full block mb-2">
+              <TreeSelect
+                input-id="perm-download-ext-tree"
+                v-model="downloadWhitelistTreeKeys"
+                :options="EXTENSION_CATEGORY_TREE"
+                selection-mode="checkbox"
+                filter
+                filter-mode="lenient"
+                display="chip"
+                class="w-full"
+                :pt="{ root: { class: 'w-full' } }"
+              />
+              <label for="perm-download-ext-tree">预置扩展名（勾选）</label>
+            </FloatLabel>
+            <InputGroup class="w-full">
+              <InputGroupAddon><i class="pi pi-pencil" aria-hidden="true" /></InputGroupAddon>
+              <FloatLabel variant="on">
+                <InputText id="perm-download-custom" v-model="permDownloadCustomStr" class="w-full" />
+                <label for="perm-download-custom">自定义扩展名（逗号分隔）</label>
+              </FloatLabel>
+            </InputGroup>
+          </div>
+
+          <div class="vfs-perms-section vfs-perms-section--span2">
+            <div class="vfs-perms-section-title">目录下载限制</div>
+            <div class="vfs-perms-inline-2">
+              <InputGroup class="flex-1">
+                <InputGroupAddon><i class="pi pi-file" aria-hidden="true" /></InputGroupAddon>
+                <FloatLabel variant="on">
+                  <InputNumber
+                    id="perm-dir-dl-max-files"
+                    v-model="permsForm.dir_download_max_files"
+                    class="w-full"
+                    input-class="w-full"
+                    :min="0"
+                    :use-grouping="false"
+                  />
+                  <label for="perm-dir-dl-max-files">最大文件数</label>
+                </FloatLabel>
+                <InputGroupAddon>个</InputGroupAddon>
+              </InputGroup>
+              <InputGroup class="flex-1">
+                <InputGroupAddon><i class="pi pi-database" aria-hidden="true" /></InputGroupAddon>
+                <FloatLabel variant="on">
+                  <InputNumber
+                    id="perm-dir-dl-max-mb"
+                    v-model="permsForm.dir_download_max_size_mb"
+                    class="w-full"
+                    input-class="w-full"
+                    :min="0"
+                    :use-grouping="false"
+                  />
+                  <label for="perm-dir-dl-max-mb">最大总大小</label>
+                </FloatLabel>
+                <InputGroupAddon>MB</InputGroupAddon>
+              </InputGroup>
+            </div>
+          </div>
+        </div>
+
+        <div class="vfs-perms-section">
+          <div class="vfs-perms-section-title">预览扩展名</div>
+          <FloatLabel variant="on" class="w-full block mb-2">
+            <TreeSelect
+              input-id="perm-preview-ext-tree"
+              v-model="previewExtTreeKeys"
+              :options="EXTENSION_CATEGORY_TREE"
+              selection-mode="checkbox"
+              filter
+              filter-mode="lenient"
+              display="chip"
+              class="w-full"
+              :pt="{ root: { class: 'w-full' } }"
+            />
+            <label for="perm-preview-ext-tree">预置扩展名（勾选）</label>
+          </FloatLabel>
+          <InputGroup class="w-full">
+            <InputGroupAddon><i class="pi pi-pencil" aria-hidden="true" /></InputGroupAddon>
+            <FloatLabel variant="on">
+              <InputText id="perm-preview-custom" v-model="permPreviewCustomStr" class="w-full" />
+              <label for="perm-preview-custom">自定义扩展名（逗号分隔）</label>
+            </FloatLabel>
+          </InputGroup>
+        </div>
       </div>
       <template #footer>
         <Button label="取消" text @click="permsVisible = false" />
-        <Button label="确定" @click="applyPermsStringsAndSave" />
+        <Button label="保存" @click="applyPermsFromWidgetsAndSave" />
       </template>
     </Dialog>
   </div>

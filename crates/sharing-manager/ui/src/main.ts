@@ -7,6 +7,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import ToastService from 'primevue/toastservice'
 import ConfirmationService from 'primevue/confirmationservice'
+import Tooltip from 'primevue/tooltip'
 import App from './App.vue'
 import './style.css'
 import 'primeflex/primeflex.css'
@@ -15,6 +16,8 @@ import 'primeicons/primeicons.css'
 const app = createApp(App)
 app.use(ToastService)
 app.use(ConfirmationService)
+/** 映射列等使用 v-tooltip 显示完整路径（无「真实路径：」前缀） */
+app.directive('tooltip', Tooltip)
 app.use(PrimeVue, {
   theme: {
     preset: Aura,

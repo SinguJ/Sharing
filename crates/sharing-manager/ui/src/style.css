@@ -400,3 +400,163 @@ body {
 .tree-node {
   padding: 0.15rem 0;
 }
+
+/* ---------- VFS 详情页：顶栏、TreeTable、紧凑矩形按钮 ---------- */
+.vfs-detail-treetable-wrap {
+  display: block;
+  max-width: 100%;
+}
+
+.vfs-detail-page-header {
+  align-items: flex-start;
+}
+
+.vfs-detail-id-tag.p-tag {
+  font-weight: 500;
+}
+
+.vfs-detail-compact-btn.p-button {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.875rem;
+  min-height: 2rem;
+  border-radius: var(--p-content-border-radius);
+}
+
+.vfs-detail-tree-card :deep(.p-card-body) {
+  padding-top: 1rem;
+}
+
+.vfs-detail-treetable {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  border: 1px solid var(--p-content-border-color);
+  border-radius: var(--p-content-border-radius);
+  overflow: hidden;
+}
+
+.vfs-detail-treetable :deep(.p-treetable-table) {
+  width: 100%;
+}
+
+.vfs-detail-treetable :deep(.p-treetable-thead) {
+  display: none;
+}
+
+.vfs-detail-treetable :deep(.p-treetable-tbody > tr > td) {
+  padding: 0.3rem 0.45rem;
+  vertical-align: middle;
+}
+
+.vfs-detail-col-name {
+  width: 40%;
+}
+
+.vfs-detail-col-map {
+  width: 40%;
+}
+
+.vfs-detail-col-actions {
+  width: 20%;
+}
+
+.vfs-detail-name-cell {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.vfs-detail-name-cell__text {
+  word-break: break-word;
+}
+
+.vfs-detail-name-cell--expired {
+  opacity: 0.45;
+}
+
+.vfs-detail-map-path {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.vfs-detail-lock {
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+
+/* 根行：无额外框线；选中行描边 */
+.vfs-detail-treetable :deep(tr.vfs-detail-row--root > td) {
+  border-top: none;
+  background: transparent;
+}
+
+.vfs-detail-treetable :deep(tr.vfs-detail-row--selected > td) {
+  box-shadow: inset 0 0 0 2px var(--p-primary-color, #3b82f6);
+}
+
+.vfs-detail-treetable :deep(tr.vfs-detail-row--expired) {
+  opacity: 0.45;
+}
+
+/* 节点配置弹窗：双列网格，真实路径占满行 */
+.vfs-node-config-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+  align-items: end;
+}
+
+.vfs-node-config-grid__cell--full {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+  .vfs-node-config-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vfs-node-config-grid__cell--full {
+    grid-column: 1;
+  }
+}
+
+/* 权限弹窗：多列分区 */
+.vfs-perms-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.vfs-perms-section-title {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+  color: var(--p-text-color);
+}
+
+.vfs-perms-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.vfs-perms-section--span2 {
+  grid-column: 1 / -1;
+}
+
+.vfs-perms-inline-2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+@media (max-width: 720px) {
+  .vfs-perms-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vfs-perms-section--span2 {
+    grid-column: 1;
+  }
+}
