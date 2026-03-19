@@ -7,6 +7,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import App from './App.vue'
 import './style.css'
+import 'primeflex/primeflex.css'
 import 'primeicons/primeicons.css'
 
 const app = createApp(App)
