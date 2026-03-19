@@ -4,10 +4,10 @@
   "version": "0.1.0",
   "identifier": "tech.singu.sharing",
   "build": {
-    "beforeBuildCommand": "",
-    "beforeDevCommand": "",
-    "devUrl": null,
-    "frontendDist": "../ui-old"
+    "beforeBuildCommand": "npm --prefix ../ui ci && npm --prefix ../ui run build",
+    "beforeDevCommand": "npm --prefix ../ui run dev",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../ui/dist"
   },
   "app": {
     "withGlobalTauri": true,
