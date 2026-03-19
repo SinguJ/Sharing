@@ -11,6 +11,7 @@ use axum::{
 use serde::Deserialize;
 use sharing_core::{Config, DirPermissions};
 
+use crate::access::forbidden_access_json;
 use crate::vfs::{self, get_vfs, mount_expired, resolve_path};
 
 /// 服务状态
@@ -42,13 +43,8 @@ pub async fn get_protected_mounts(
         .as_deref()
         .map(normalize_mount_path)
         .unwrap_or_else(|| "/".to_string());
-    let mut protected =
-        vfs::collect_protected_mount_paths(&state.config, &root, &path).unwrap_or_default();
-    if get_required_access_code(&state, &root, &path).is_some()
-        && !protected.iter().any(|p| p == "/")
-    {
-        protected.insert(0, "/".to_string());
-    }
+    let protected =
+        vfs::collect_access_gate_paths(&state.config, &root, &path).unwrap_or_default();
     axum::Json(serde_json::json!({ "protected_mount_paths": protected }))
 }
 
@@ -76,8 +72,9 @@ fn get_required_access_code(state: &ServerState, root: &str, path: &str) -> Opti
     if let Some(ref c) = vfs.access_code {
         return Some(c.clone());
     }
-    let protected = vfs::collect_protected_mount_paths(&state.config, root, path)?;
-    for mp in protected {
+    let gates = vfs::collect_access_gate_paths(&state.config, root, path)?;
+    for mp in gates {
+        // 注意：此处不得跳过 "/" —— 虚拟路径为根挂载 `/` 且配置了 access_code 时，门链里会出现 "/"
         for m in vfs
             .mounts
             .iter()
@@ -144,20 +141,11 @@ pub fn check_access_code(
 
     let required = match get_required_access_code(state, root, path) {
         None => {
-            let protected = vfs::collect_protected_mount_paths(&state.config, root, path);
-            if protected.as_ref().map(|p| !p.is_empty()).unwrap_or(false) {
-                let pm = protected.unwrap_or_default();
-                return Err(Box::new(
-                    (
-                        StatusCode::FORBIDDEN,
-                        axum::Json(serde_json::json!({
-                            "error": "需要访问码或访问码错误",
-                            "require_code": true,
-                            "protected_mount_paths": pm,
-                        })),
-                    )
-                        .into_response(),
-                ));
+            // 无 Cookie/明文码时：若该路径需要加密门链，先只提示第一道门（与 verify_access_encrypted 一致）
+            let gates = vfs::collect_access_gate_paths(&state.config, root, path)
+                .unwrap_or_default();
+            if !gates.is_empty() {
+                return Err(Box::new(forbidden_access_json(vec![gates[0].clone()])));
             }
             return Ok(());
         }
@@ -170,18 +158,8 @@ pub fn check_access_code(
         }
     }
     let protected =
-        vfs::collect_protected_mount_paths(&state.config, root, path).unwrap_or_default();
-    Err(Box::new(
-        (
-            StatusCode::FORBIDDEN,
-            axum::Json(serde_json::json!({
-                "error": "需要访问码或访问码错误",
-                "require_code": true,
-                "protected_mount_paths": protected,
-            })),
-        )
-            .into_response(),
-    ))
+        vfs::collect_access_gate_paths(&state.config, root, path).unwrap_or_default();
+    Err(Box::new(forbidden_access_json(protected)))
 }
 
 /// 解析 root+path 到真实路径及权限

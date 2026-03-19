@@ -123,6 +123,25 @@ export async function buildXAccessCodeHeaderPerMount(
   return tokens.join(',')
 }
 
+/**
+ * 按门链顺序生成加密头，遇到第一个本地未保存的访问码即停止（只发已解锁的前缀）。
+ * 与服务端「前缀合法则 403 提示下一道门」配套。
+ */
+export async function buildXAccessCodeHeaderPerMountPrefix(
+  protectedMountPaths: string[],
+  requestPath: string,
+  resolveCode: (mountPath: string) => string | null | undefined
+): Promise<string> {
+  if (protectedMountPaths.length === 0) return ''
+  const tokens: string[] = []
+  for (const mp of protectedMountPaths) {
+    const code = resolveCode(mp)?.trim()
+    if (!code) break
+    tokens.push(await encryptAccessToken(code, mp, requestPath))
+  }
+  return tokens.join(',')
+}
+
 /** 为 PATCH 生成 X-Access-Code 与 X-Access-Code-Target */
 export async function buildPatchAccessHeaders(
   accessCode: string,

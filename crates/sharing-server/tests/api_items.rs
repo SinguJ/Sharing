@@ -119,9 +119,10 @@ async fn get_items_forbidden_without_code() {
     assert_eq!(status, 403);
 }
 
-/// GET items：仅子路径挂载带访问码时，列**祖先**虚拟目录也需校验（否则未授权即可看到受保护子项名）
+/// GET items：仅更深子挂载带访问码时，列**祖先**虚拟目录不需该子挂载码；进入子挂载树仍须校验
+/// （虚拟路径与临时目录名均为**虚构**示例，与任何真实工程目录无关）
 #[tokio::test]
-async fn get_items_parent_forbidden_when_only_child_mount_has_code() {
+async fn get_items_parent_open_when_only_child_mount_has_code() {
     let tmp = tempfile::tempdir().unwrap();
     let parent_real = mkdir_under(&tmp, "mnt_parent");
     let nested_real = mkdir_under(&tmp, "mnt_parent/nested");
@@ -155,6 +156,46 @@ async fn get_items_parent_forbidden_when_only_child_mount_has_code() {
     };
     let app = router(config_with_vfs(vfs));
     let uri = format!("{}?path=/MountParent", items_base());
+    let (status, _, _) = oneshot_request(app, Method::GET, &uri, &[], Body::empty()).await;
+    assert_eq!(status, 200);
+}
+
+/// GET items：进入带访问码的子挂载路径但未提供凭证 → 403
+#[tokio::test]
+async fn get_items_child_mount_forbidden_without_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent_real = mkdir_under(&tmp, "mnt_parent");
+    let nested_real = mkdir_under(&tmp, "mnt_parent/nested");
+    let vfs = VirtualFileSystem {
+        id: TEST_ROOT_ID.to_string(),
+        name: "测试".into(),
+        access_code: None,
+        virtual_dirs: vec![],
+        mounts: vec![
+            Mount {
+                virtual_path: "/MountParent".into(),
+                real_path: parent_real,
+                real_is_file: false,
+                name: None,
+                enabled: true,
+                access_code: None,
+                expires_at: None,
+                permissions: DirPermissions::default(),
+            },
+            Mount {
+                virtual_path: "/MountParent/NestedSecret".into(),
+                real_path: nested_real,
+                real_is_file: false,
+                name: None,
+                enabled: true,
+                access_code: Some("child_secret".into()),
+                expires_at: None,
+                permissions: DirPermissions::default(),
+            },
+        ],
+    };
+    let app = router(config_with_vfs(vfs));
+    let uri = format!("{}?path=/MountParent/NestedSecret", items_base());
     let (status, _, _) = oneshot_request(app, Method::GET, &uri, &[], Body::empty()).await;
     assert_eq!(status, 403);
 }

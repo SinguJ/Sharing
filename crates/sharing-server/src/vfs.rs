@@ -343,9 +343,11 @@ pub fn is_virtual_dir(config: &Config, root: &str, path: &str) -> bool {
 
 /// 收集路径上所有带 access_code 的挂载的 virtual_path，按从根到叶顺序
 ///
-/// 匹配规则：
-/// - 请求路径等于挂载点，或请求路径在挂载点之下（进入该挂载子树）→ 需校验；
-/// - **请求路径是某挂载的祖先**（例如仅配置了 `/alpha/bravo` 带码，列 `/alpha` 会暴露子项）→ 也需校验。
+/// 匹配规则（与「多级门」一致）：
+/// - 仅当**请求路径位于该挂载点或其子树内**时才需要该校验（请求为挂载点本身，或 `path` 以 `挂载点/` 为前缀）；
+/// - 根挂载 `"/"` 视为整棵虚拟树的外层门。
+/// - **不包含**「请求路径是某更深挂载的祖先」的情形：浏览 `/segment-a` 不应要求先输入仅作用于
+///   `/segment-a/segment-b` 的访问码；只有进入该更深挂载（或其子路径）时才校验该挂载。
 pub fn collect_protected_mount_paths(
     config: &Config,
     root: &str,
@@ -353,7 +355,6 @@ pub fn collect_protected_mount_paths(
 ) -> Option<Vec<String>> {
     let vfs = get_vfs(config, root)?;
     let path_norm = normalize_virtual_path(path);
-    let path_base = path_norm.trim_end_matches('/');
 
     let mut relevant: Vec<(usize, String)> = active_mounts(vfs)
         .into_iter()
@@ -364,15 +365,27 @@ pub fn collect_protected_mount_paths(
             let path_under_mount = mp == "/"
                 || path_norm == mp
                 || path_norm.starts_with(&format!("{}/", mp_base));
-            // 当前路径是挂载点的严格前缀：挂载点更深且带访问码（如列 `/alpha` 而保护在 `/alpha/bravo`）
-            let mount_under_path = path_norm != "/"
-                && mp.starts_with(&format!("{}/", path_base))
-                && mp != path_norm;
-            (path_under_mount || mount_under_path).then_some((mp.len(), mp))
+            path_under_mount.then_some((mp.len(), mp))
         })
         .collect();
 
     relevant.sort_by_key(|(len, _)| *len);
     let result: Vec<String> = relevant.into_iter().map(|(_, p)| p).collect();
     Some(result)
+}
+
+/// 与加密校验 `get_required_codes` 使用的**挂载虚拟路径序列**一致（含 VFS 级访问码对应的 `"/"` 门）
+///
+/// 顺序：若有 VFS 级访问码且列表中尚无 `"/"`，则 `"/"` 插在最前；其余为 `collect_protected_mount_paths` 的浅→深顺序。
+pub fn collect_access_gate_paths(
+    config: &Config,
+    root: &str,
+    path: &str,
+) -> Option<Vec<String>> {
+    let vfs = get_vfs(config, root)?;
+    let mut gates = collect_protected_mount_paths(config, root, path)?;
+    if vfs.access_code.is_some() && !gates.iter().any(|p| p == "/") {
+        gates.insert(0, "/".to_string());
+    }
+    Some(gates)
 }

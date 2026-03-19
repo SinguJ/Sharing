@@ -1,6 +1,8 @@
 //! 访问码 AES-GCM 加密校验
 //!
 //! 客户端传输加密密文，密文与请求路径绑定；支持 nonce 防重放、多级顺序校验。
+//! **渐进式门链**：无凭证或 token 数量不足时，403 只返回「下一道门」的挂载路径；前缀 token
+//! 全部合法但仍缺后续门时，同样只返回尚未满足的挂载路径，便于前端逐级弹窗。
 
 use axum::{
     http::{HeaderMap, StatusCode},
@@ -148,35 +150,6 @@ fn parse_access_header(header_value: Option<&axum::http::HeaderValue>) -> Vec<(S
     result
 }
 
-/// 获取路径上受保护挂载的 (access_code, mount_path) 列表，按从根到叶顺序
-fn get_protected_mount_codes(config: &Config, root: &str, path: &str) -> Vec<(String, String)> {
-    let vfs = match get_vfs(config, root) {
-        Some(v) => v,
-        None => return vec![],
-    };
-    let protected_paths = match vfs::collect_protected_mount_paths(config, root, path) {
-        Some(p) => p,
-        None => return vec![],
-    };
-    let mut result = Vec::new();
-    for mp in protected_paths {
-        for m in vfs
-            .mounts
-            .iter()
-            .filter(|m| m.enabled && !mount_expired(m.expires_at.as_ref()))
-        {
-            let mnorm = normalize_path(&m.virtual_path);
-            if mnorm == mp {
-                if let Some(ref c) = m.access_code {
-                    result.push((c.clone(), mp));
-                }
-                break;
-            }
-        }
-    }
-    result
-}
-
 fn normalize_path(v: &str) -> String {
     let s = v.trim().trim_start_matches('/');
     if s.is_empty() {
@@ -192,34 +165,88 @@ fn normalize_path(v: &str) -> String {
     }
 }
 
-/// 加密校验失败或未带凭证：附带 protected_mount_paths，便于前端继续展示多挂载输入框
-fn forbidden_access_response(config: &Config, root: &str, query_path: &str) -> Response {
-    let pm = vfs::collect_protected_mount_paths(config, root, query_path).unwrap_or_default();
+/// 403 JSON：`protected_mount_paths` 与加密头顺序一致（handlers / search 等可复用）
+pub(crate) fn forbidden_access_json(paths: Vec<String>) -> Response {
     (
         StatusCode::FORBIDDEN,
         axum::Json(serde_json::json!({
             "error": "需要访问码或访问码错误",
             "require_code": true,
-            "protected_mount_paths": pm,
+            "protected_mount_paths": paths,
         })),
     )
         .into_response()
 }
 
-/// 构建路径所需的 (access_code, mount_path) 列表
-/// 挂载级优先；VFS 级仅当根 "/" 无挂载级访问码时补充
+/// 校验失败时返回**完整**门链（用户输错码或需对照全部门时）
+fn forbidden_access_full_chain(config: &Config, root: &str, query_path: &str) -> Response {
+    let pm = vfs::collect_access_gate_paths(config, root, query_path).unwrap_or_default();
+    forbidden_access_json(pm)
+}
+
+/// 尚未带凭证：只提示**第一道门**（从前向后逐级输入）
+fn forbidden_access_first_gate(required: &[(String, String)]) -> Response {
+    if required.is_empty() {
+        return forbidden_access_json(vec![]);
+    }
+    forbidden_access_json(vec![required[0].1.clone()])
+}
+
+/// 已验证前缀 token，仍缺后续门：只返回**尚未满足的挂载路径**（下一道门起）
+fn forbidden_access_next_gates(required: &[(String, String)], satisfied_prefix_len: usize) -> Response {
+    let pm: Vec<String> = required[satisfied_prefix_len..]
+        .iter()
+        .map(|(_, p)| p.clone())
+        .collect();
+    forbidden_access_json(pm)
+}
+
+/// 构建路径所需的 (access_code, mount_path) 列表，与 `collect_access_gate_paths` 顺序一致
 fn get_required_codes(config: &Config, root: &str, path: &str) -> Vec<(String, String)> {
     let vfs = match get_vfs(config, root) {
         Some(v) => v,
         None => return vec![],
     };
-    let mut r = get_protected_mount_codes(config, root, path);
-    if let Some(ref c) = vfs.access_code {
-        if !r.iter().any(|(_, p)| p == "/") {
-            r.insert(0, (c.clone(), "/".to_string()));
+    let Some(gates) = vfs::collect_access_gate_paths(config, root, path) else {
+        return vec![];
+    };
+    let mut result = Vec::new();
+    for mp in gates {
+        if mp == "/" {
+            // 门链里的 "/"：可能是 VFS 级访问码，也可能是 virtual_path 为 `/` 的挂载
+            if let Some(ref c) = vfs.access_code {
+                result.push((c.clone(), "/".to_string()));
+            } else {
+                for m in vfs
+                    .mounts
+                    .iter()
+                    .filter(|m| m.enabled && !mount_expired(m.expires_at.as_ref()))
+                {
+                    if normalize_path(&m.virtual_path) == "/" {
+                        if let Some(ref c) = m.access_code {
+                            result.push((c.clone(), "/".to_string()));
+                        }
+                        break;
+                    }
+                }
+            }
+        } else {
+            for m in vfs
+                .mounts
+                .iter()
+                .filter(|m| m.enabled && !mount_expired(m.expires_at.as_ref()))
+            {
+                let mnorm = normalize_path(&m.virtual_path);
+                if mnorm == mp {
+                    if let Some(ref c) = m.access_code {
+                        result.push((c.clone(), mp));
+                    }
+                    break;
+                }
+            }
         }
     }
-    r
+    result
 }
 
 /// 校验单路径访问（使用 X-Access-Code Header 的加密凭证）
@@ -240,31 +267,33 @@ pub fn verify_access_encrypted(
     let header_value = headers.get("X-Access-Code");
     let tokens = parse_access_header(header_value);
 
-    if tokens.len() != required.len() {
-        return Err(Box::new(forbidden_access_response(
-            config, root, path,
-        )));
+    if tokens.is_empty() {
+        return Err(Box::new(forbidden_access_first_gate(&required)));
+    }
+
+    if tokens.len() > required.len() {
+        return Err(Box::new(forbidden_access_full_chain(config, root, path)));
     }
 
     let mut nonces = HashSet::new();
     for (i, (ct, nc)) in tokens.iter().enumerate() {
-        if nonces.contains(nc) {
-            return Err(Box::new(forbidden_access_response(
-                config, root, path,
-            )));
+        if !nonces.insert(nc.clone()) {
+            return Err(Box::new(forbidden_access_full_chain(config, root, path)));
         }
-        nonces.insert(nc.clone());
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(Box::new(forbidden_access_response(
-                config, root, path,
-            )));
+            return Err(Box::new(forbidden_access_full_chain(config, root, path)));
         }
         let possible = vec![required[i].clone()];
         if decrypt_and_verify(ct, nc, &path_norm, &possible).is_none() {
-            return Err(Box::new(forbidden_access_response(
-                config, root, path,
-            )));
+            return Err(Box::new(forbidden_access_full_chain(config, root, path)));
         }
+    }
+
+    if tokens.len() < required.len() {
+        return Err(Box::new(forbidden_access_next_gates(
+            &required,
+            tokens.len(),
+        )));
     }
 
     Ok(())
@@ -294,7 +323,7 @@ pub fn verify_access_patch(
     let tokens_to = parse_access_header(header_to);
 
     if tokens_from.len() != required_from.len() || tokens_to.len() != required_to.len() {
-        return Err(Box::new(forbidden_access_response(
+        return Err(Box::new(forbidden_access_full_chain(
             config, root, from_path,
         )));
     }
@@ -302,38 +331,38 @@ pub fn verify_access_patch(
     let mut all_nonces = HashSet::new();
     for (ct, nc) in &tokens_from {
         if !all_nonces.insert(nc.clone()) {
-            return Err(Box::new(forbidden_access_response(
+            return Err(Box::new(forbidden_access_full_chain(
                 config, root, from_path,
             )));
         }
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(Box::new(forbidden_access_response(
+            return Err(Box::new(forbidden_access_full_chain(
                 config, root, from_path,
             )));
         }
         let idx = tokens_from.iter().position(|(_, n)| n == nc).unwrap_or(0);
         let single = vec![required_from[idx].clone()];
         if decrypt_and_verify(ct, nc, &from_norm, &single).is_none() {
-            return Err(Box::new(forbidden_access_response(
+            return Err(Box::new(forbidden_access_full_chain(
                 config, root, from_path,
             )));
         }
     }
     for (ct, nc) in &tokens_to {
         if !all_nonces.insert(nc.clone()) {
-            return Err(Box::new(forbidden_access_response(
+            return Err(Box::new(forbidden_access_full_chain(
                 config, root, to_path,
             )));
         }
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(Box::new(forbidden_access_response(
+            return Err(Box::new(forbidden_access_full_chain(
                 config, root, to_path,
             )));
         }
         let idx = tokens_to.iter().position(|(_, n)| n == nc).unwrap_or(0);
         let single = vec![required_to[idx].clone()];
         if decrypt_and_verify(ct, nc, &to_norm, &single).is_none() {
-            return Err(Box::new(forbidden_access_response(
+            return Err(Box::new(forbidden_access_full_chain(
                 config, root, to_path,
             )));
         }

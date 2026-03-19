@@ -14,7 +14,7 @@ use std::path::Path as StdPath;
 
 use crate::handlers::{check_access_code, resolve_root_path, ServerState};
 use crate::vfs::{
-    collect_protected_mount_paths, is_virtual_dir, list_dir as vfs_list_dir, resolve_path,
+    collect_access_gate_paths, is_virtual_dir, list_dir as vfs_list_dir, resolve_path,
 };
 use crate::zip_handler;
 
@@ -83,7 +83,8 @@ pub async fn get_items(
                 // 目录：标注访问码链，供前端显示锁/解锁与淡黄底
                 let (access_code_required, protected_mount_paths) = if e.is_dir {
                     let pnorm = normalize_path(&e.path);
-                    match collect_protected_mount_paths(&state.config, &root, &pnorm) {
+                    // 与 X-Access-Code 门链一致：含 VFS 根门 "/" 及路径上各挂载门
+                    match collect_access_gate_paths(&state.config, &root, &pnorm) {
                         Some(pm) if !pm.is_empty() => (true, pm),
                         _ => (false, Vec::<String>::new()),
                     }

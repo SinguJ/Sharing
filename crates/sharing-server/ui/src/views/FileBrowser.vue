@@ -304,15 +304,14 @@
     >
       <div class="dialog-body">
         <p class="dialog-hint">
-          该路径上有一层或多层受保护目录时，请<strong>分别填写</strong>对应虚拟路径的访问码（与 Sharing
-          管理端各挂载配置一致）：
+          多级访问码按<strong>从外到内</strong>依次校验（先通过外层门，再开内层门）。每次只需填写<strong>当前提示</strong>的一道门；若从深层路径进入且多门未开，确认后会继续弹出下一道，直至全部通过。路径与 Sharing 管理端挂载配置一致。
         </p>
         <div
           v-for="mp in accessDialogPaths"
           :key="mp"
           class="access-code-field"
         >
-          <label class="access-code-label">{{ mp }}</label>
+          <label class="access-code-label">{{ formatAccessGateLabel(mp) }}</label>
           <InputText
             v-model="accessCodesByMount[mp]"
             type="password"
@@ -545,7 +544,13 @@ function debouncedSearch() {
   searchTimer = setTimeout(runSearch, 350)
 }
 
-/** 打开访问码弹窗前：按 protected_mount_paths 生成输入框，并从 session 预填已保存的各挂载访问码 */
+/** 弹窗内展示用：服务端用 "/" 表示 VFS 根级访问码，避免标签只显示一个斜杠 */
+function formatAccessGateLabel(mp: string): string {
+  if (mp === '/') return '共享根（本虚拟文件系统）'
+  return mp
+}
+
+/** 打开访问码弹窗前：按 403 返回的当前待填门路径生成输入框，并从 session 预填已保存的访问码 */
 function prepareAccessCodeDialog(paths: string[] | null | undefined) {
   const list = (paths ?? []).filter((p) => p && p.length > 0)
   lastProtectedPaths.value = list.length > 0 ? list : null
@@ -789,7 +794,7 @@ function submitAccessCode() {
       toast.add({
         severity: 'warn',
         summary: '访问码未填全',
-        detail: `请填写目录「${mp}」的访问码`,
+        detail: `请填写「${formatAccessGateLabel(mp)}」的访问码`,
         life: 4000,
       })
       return

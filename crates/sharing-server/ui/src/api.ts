@@ -11,7 +11,7 @@
 
 import {
   buildPatchAccessHeaders,
-  buildXAccessCodeHeaderPerMount,
+  buildXAccessCodeHeaderPerMountPrefix,
 } from './accessCodeEncrypt'
 
 /**
@@ -134,32 +134,32 @@ export async function fetchProtectedMounts(
   return data.protected_mount_paths ?? []
 }
 
-/** 构建 X-Access-Code 请求头 */
+/**
+ * 构建 X-Access-Code 请求头
+ *
+ * 门链以 protected-mounts 接口为准（全长）；403 响应里的路径可能是「当前待输入的后缀」，
+ * 不能用来决定发几个 token，否则多级时会少发前缀导致永远 403。
+ * 已保存的码按顺序加密；遇第一个未保存的码则停止（发前缀），服务端校验后返回下一道门。
+ */
 export async function buildAccessHeaders(
   root: string,
   path: string,
   accessCode?: string | null,
-  protectedPathsFrom403?: string[] | null
+  _protectedPathsFrom403?: string[] | null
 ): Promise<Record<string, string>> {
   const single = accessCode ?? getAccessCodeFromCookie(root)
   const byMount = getMountAccessCodesMap(root)
 
-  const protectedPaths =
-    protectedPathsFrom403 && protectedPathsFrom403.length > 0
-      ? protectedPathsFrom403
-      : await fetchProtectedMounts(root, path)
+  const protectedPaths = await fetchProtectedMounts(root, path)
   if (protectedPaths.length === 0) return {}
 
-  /**
-   * 多级挂载：须为每个 protected 路径使用其对应访问码加密；
-   * 仅一层时允许用 Cookie/单次输入的单一密码兜底。
-   */
-  const header = await buildXAccessCodeHeaderPerMount(
+  const header = await buildXAccessCodeHeaderPerMountPrefix(
     protectedPaths,
     path || '/',
     (mp) => {
       const fromMap = byMount[mp]?.trim()
       if (fromMap) return fromMap
+      // 仅单门时允许 Cookie/单次明文兜底（多门必须按挂载路径分别存 session）
       if (protectedPaths.length === 1 && single?.trim()) return single.trim()
       return null
     }
