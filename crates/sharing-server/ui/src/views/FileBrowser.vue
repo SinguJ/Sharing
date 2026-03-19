@@ -217,7 +217,7 @@
             </div>
           </template>
         </Column>
-        <Column header="大小" class="share-col-size" header-class="share-th-size">
+        <Column header="大小" class="share-col-size">
           <template #body="{ data }">
             <span v-if="!data.is_dir && data.size" class="meta">{{
               formatSize(data.size)
@@ -227,7 +227,6 @@
         <Column
           class="share-col-actions"
           header=""
-          header-class="share-th-actions"
           :header-style="{ width: '5.75rem', boxSizing: 'border-box' }"
         >
           <template #body="{ data }">
