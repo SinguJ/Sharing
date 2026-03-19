@@ -18,7 +18,6 @@ export const EXTENSION_CATEGORY_TREE: TreeNode[] = [
   {
     key: 'cat:code',
     label: '代码',
-    selectable: false,
     children: [
       { key: 'ext:.js', label: '.js', leaf: true },
       { key: 'ext:.ts', label: '.ts', leaf: true },
@@ -42,7 +41,6 @@ export const EXTENSION_CATEGORY_TREE: TreeNode[] = [
   {
     key: 'cat:image',
     label: '图片',
-    selectable: false,
     children: [
       { key: 'ext:.jpg', label: '.jpg', leaf: true },
       { key: 'ext:.jpeg', label: '.jpeg', leaf: true },
@@ -57,7 +55,6 @@ export const EXTENSION_CATEGORY_TREE: TreeNode[] = [
   {
     key: 'cat:video',
     label: '视频',
-    selectable: false,
     children: [
       { key: 'ext:.mp4', label: '.mp4', leaf: true },
       { key: 'ext:.webm', label: '.webm', leaf: true },
@@ -69,7 +66,6 @@ export const EXTENSION_CATEGORY_TREE: TreeNode[] = [
   {
     key: 'cat:audio',
     label: '音频',
-    selectable: false,
     children: [
       { key: 'ext:.mp3', label: '.mp3', leaf: true },
       { key: 'ext:.wav', label: '.wav', leaf: true },
@@ -81,7 +77,6 @@ export const EXTENSION_CATEGORY_TREE: TreeNode[] = [
   {
     key: 'cat:doc',
     label: '文档',
-    selectable: false,
     children: [
       { key: 'ext:.pdf', label: '.pdf', leaf: true },
       { key: 'ext:.doc', label: '.doc', leaf: true },
@@ -98,7 +93,6 @@ export const EXTENSION_CATEGORY_TREE: TreeNode[] = [
   {
     key: 'cat:archive',
     label: '压缩包',
-    selectable: false,
     children: [
       { key: 'ext:.zip', label: '.zip', leaf: true },
       { key: 'ext:.rar', label: '.rar', leaf: true },

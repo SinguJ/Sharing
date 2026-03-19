@@ -518,6 +518,10 @@ body {
   overflow-wrap: anywhere;
 }
 
+.vfs-map-tooltip-text {
+  max-width: min(50vw, 48rem);
+}
+
 .vfs-detail-lock {
   font-size: 0.75rem;
   opacity: 0.85;
@@ -586,6 +590,10 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
+}
+
+.vfs-confirm-dialog :deep(.p-confirmdialog) {
+  width: min(36rem, 94vw);
 }
 
 @media (max-width: 720px) {

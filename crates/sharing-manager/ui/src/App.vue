@@ -141,6 +141,8 @@ const vdirModalVisible = ref(false)
 const vdirPendingVfs = ref(-1)
 const vdirPendingParent = ref('/')
 const vdirNewId = ref('')
+const vdirNewName = ref('')
+const vdirNewAccess = ref('')
 
 const treeForDetail = computed<TreeNode | null>(() => {
   if (currentEditingVfsIndex.value < 0) return null
@@ -159,6 +161,12 @@ const vfsDetailTitle = computed(() => {
 
 const vfsDetailNameModel = ref('')
 const vfsDetailNameEditing = ref(false)
+
+const nodeConfigHeaderText = computed(() => {
+  if (nodeConfigMode.value === 'new-mount') return '新增映射配置'
+  if (nodeConfigMode.value === 'mount') return '映射配置'
+  return '虚拟目录配置'
+})
 
 watch(currentEditingVfsIndex, (i) => {
   if (i >= 0) {
@@ -324,13 +332,23 @@ function openVirtualDirModal(vfsIndex: number, parentPath: string): void {
   vdirPendingVfs.value = vfsIndex
   vdirPendingParent.value = parentPath || '/'
   vdirNewId.value = ''
+  vdirNewName.value = ''
+  vdirNewAccess.value = ''
   vdirModalVisible.value = true
+}
+
+function validatePathNameForInput(input: string): string | null {
+  const t = input.trim()
+  if (!t) return '路径名不能为空'
+  if (/[\/\\]/.test(t)) return '路径名不能包含 / 或 \\'
+  return null
 }
 
 function addVirtualDirWithId(): void {
   const rawName = vdirNewId.value.trim()
-  if (!rawName) {
-    toast.add({ severity: 'warn', summary: '提示', detail: '请输入路径名' })
+  const err = validatePathNameForInput(rawName)
+  if (err) {
+    toast.add({ severity: 'warn', summary: '校验失败', detail: err })
     return
   }
   const id = rawName.replace(/[/\\]/g, '_')
@@ -346,10 +364,15 @@ function addVirtualDirWithId(): void {
     return (parent || '') === pp
   })
   if (siblings.some((vd) => (vd.id || vd.path.split('/').pop()) === id)) {
-    toast.add({ severity: 'warn', summary: '提示', detail: '同级已存在相同 ID' })
+    toast.add({ severity: 'warn', summary: '提示', detail: '同级已存在相同路径名' })
     return
   }
-  vfs.virtual_dirs.push({ path, id, name: id, access_code: null })
+  vfs.virtual_dirs.push({
+    path,
+    id,
+    name: vdirNewName.value.trim() || id,
+    access_code: vdirNewAccess.value.trim() || null,
+  })
   vdirModalVisible.value = false
   void saveConfigSilent()
 }
@@ -413,8 +436,9 @@ async function saveNewMount(): Promise<void> {
   if (!vfs) return
 
   const idRaw = ncId.value.trim()
-  if (!idRaw) {
-    toast.add({ severity: 'warn', summary: '提示', detail: '请填写路径名' })
+  const err = validatePathNameForInput(idRaw)
+  if (err) {
+    toast.add({ severity: 'warn', summary: '校验失败', detail: err })
     return
   }
   const id = idRaw.replace(/[/\\]/g, '_')
@@ -548,6 +572,11 @@ async function saveNodeConfig(): Promise<void> {
 
   const idVal = ncId.value.trim()
   const nameVal = ncName.value.trim()
+  const err = validatePathNameForInput(idVal)
+  if (err) {
+    toast.add({ severity: 'warn', summary: '校验失败', detail: err })
+    return
+  }
   const currentLast =
     normalizePath(mount.virtual_path)
       .split('/')
@@ -582,6 +611,11 @@ async function saveVirtualDirConfig(): Promise<void> {
 
   const idVal = ncId.value.trim()
   const nameVal = ncName.value.trim()
+  const err = validatePathNameForInput(idVal)
+  if (err) {
+    toast.add({ severity: 'warn', summary: '校验失败', detail: err })
+    return
+  }
   const segs = pathKey === '/' ? [] : pathKey.slice(1).split('/')
   const oldId = segs.pop() || ''
   const id = (idVal || nameVal || oldId).replace(/[/\\]/g, '_')
@@ -701,7 +735,7 @@ async function savePermsFromModal(): Promise<void> {
       download_denied_ext: null,
       dir_download_max_files: null,
       dir_download_max_size_mb: null,
-      preview_extensions: previewMerged,
+      preview_extensions: null,
     }
   } else {
     mount.permissions = {
@@ -1028,7 +1062,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
 <template>
   <div class="manager-container">
     <Toast />
-    <ConfirmDialog />
+    <ConfirmDialog class="vfs-confirm-dialog" />
     <!-- 主界面 -->
     <div v-show="currentView === 'main'">
       <Toolbar class="manager-header">
@@ -1487,7 +1521,10 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                 <template #body="{ node }">
                   <span
                     v-if="node.data?.domainType === 'dir' || node.data?.domainType === 'file'"
-                    v-tooltip.top="node.data?.realPath || ''"
+                    v-tooltip.top="{
+                      value: node.data?.realPath || '',
+                      pt: { text: { class: 'vfs-map-tooltip-text' } },
+                    }"
                     class="vfs-detail-map-path font-mono text-sm text-surface-500"
                   >
                     {{ node.data?.realPath || '—' }}
@@ -1531,6 +1568,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                     </template>
                     <Button
                       v-if="node.data?.mountIndex != null && node.data.mountIndex >= 0"
+                      text
                       class="vfs-detail-compact-btn"
                       title="权限"
                       aria-label="权限"
@@ -1543,6 +1581,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                     <Button
                       v-if="node.data?.mountIndex != null && node.data.mountIndex >= 0"
                       icon="pi pi-cog"
+                      text
                       class="vfs-detail-compact-btn"
                       title="配置"
                       aria-label="配置"
@@ -1551,6 +1590,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                     <Button
                       v-else-if="node.data?.domainType === 'vdir'"
                       icon="pi pi-cog"
+                      text
                       class="vfs-detail-compact-btn"
                       title="配置"
                       aria-label="配置"
@@ -1560,6 +1600,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                       v-if="node.data?.path && node.data.path !== '/'"
                       icon="pi pi-trash"
                       severity="danger"
+                      text
                       class="vfs-detail-compact-btn"
                       title="删除"
                       aria-label="删除"
@@ -1577,10 +1618,8 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
     </div>
 
     <!-- 创建虚拟目录 -->
-    <Dialog v-model:visible="vdirModalVisible" header="创建虚拟目录" modal style="width: min(28rem, 96vw)">
-      <p class="text-sm text-surface-600 mb-3">
-        路径段名称，同级唯一（不可用 <code>/</code> 与 <code>\</code>）。
-      </p>
+    <Dialog v-model:visible="vdirModalVisible" header="创建虚拟目录" modal style="width: min(30rem, 96vw)">
+      <div class="vfs-node-config-grid">
       <InputGroup class="w-full">
         <InputGroupAddon><i class="pi pi-folder" aria-hidden="true" /></InputGroupAddon>
         <FloatLabel variant="on">
@@ -1588,22 +1627,36 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
             id="vdir-new-path-name"
             v-model="vdirNewId"
             class="w-full"
-            placeholder="例如 docs、media"
             @keydown.enter="addVirtualDirWithId"
           />
           <label for="vdir-new-path-name">路径名</label>
         </FloatLabel>
       </InputGroup>
+      <InputGroup class="w-full">
+        <InputGroupAddon><i class="pi pi-tag" aria-hidden="true" /></InputGroupAddon>
+        <FloatLabel variant="on">
+          <InputText id="vdir-new-name" v-model="vdirNewName" class="w-full" />
+          <label for="vdir-new-name">名称</label>
+        </FloatLabel>
+      </InputGroup>
+      <InputGroup class="w-full">
+        <InputGroupAddon><i class="pi pi-lock" aria-hidden="true" /></InputGroupAddon>
+        <FloatLabel variant="on">
+          <InputText id="vdir-new-access" v-model="vdirNewAccess" class="w-full" />
+          <label for="vdir-new-access">访问码</label>
+        </FloatLabel>
+      </InputGroup>
+      </div>
       <template #footer>
         <Button label="取消" text @click="vdirModalVisible = false" />
-        <Button label="创建" @click="addVirtualDirWithId" />
+        <Button label="创建" outlined @click="addVirtualDirWithId" />
       </template>
     </Dialog>
 
     <!-- 节点 / 虚拟目录 / 新建挂载 配置 -->
     <Dialog
       v-model:visible="nodeConfigVisible"
-      header="配置"
+      :header="nodeConfigHeaderText"
       modal
       style="width: min(50rem, 96vw)"
       @hide="closeNodeConfig"
@@ -1654,7 +1707,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
             <label for="nc-real-path">映射路径</label>
           </FloatLabel>
           <Button
-            icon="pi pi-external-link"
+            icon="pi pi-folder-open"
             v-tooltip.top="'重新选择磁盘路径'"
             class="vfs-detail-compact-btn"
             title="重新选择"
@@ -1665,7 +1718,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
       </div>
       <template #footer>
         <Button label="取消" text @click="closeNodeConfig" />
-        <Button label="保存" @click="confirmNodeConfig" />
+        <Button label="保存" outlined @click="confirmNodeConfig" />
       </template>
     </Dialog>
 
@@ -1738,7 +1791,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                 class="w-full"
                 :pt="{ root: { class: 'w-full' } }"
               />
-              <label for="perm-upload-ext-tree">预置扩展名（勾选）</label>
+              <label for="perm-upload-ext-tree">预置扩展名</label>
             </FloatLabel>
             <InputGroup class="w-full">
               <InputGroupAddon><i class="pi pi-pencil" aria-hidden="true" /></InputGroupAddon>
@@ -1763,7 +1816,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                 class="w-full"
                 :pt="{ root: { class: 'w-full' } }"
               />
-              <label for="perm-download-ext-tree">预置扩展名（勾选）</label>
+              <label for="perm-download-ext-tree">预置扩展名</label>
             </FloatLabel>
             <InputGroup class="w-full">
               <InputGroupAddon><i class="pi pi-pencil" aria-hidden="true" /></InputGroupAddon>
@@ -1811,7 +1864,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
           </div>
         </div>
 
-        <div class="vfs-perms-section">
+        <div v-if="!permsEditIsFile" class="vfs-perms-section">
           <div class="vfs-perms-section-title">预览扩展名</div>
           <FloatLabel variant="on" class="w-full block mb-2">
             <TreeSelect
@@ -1825,7 +1878,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
               class="w-full"
               :pt="{ root: { class: 'w-full' } }"
             />
-            <label for="perm-preview-ext-tree">预置扩展名（勾选）</label>
+            <label for="perm-preview-ext-tree">预置扩展名</label>
           </FloatLabel>
           <InputGroup class="w-full">
             <InputGroupAddon><i class="pi pi-pencil" aria-hidden="true" /></InputGroupAddon>
@@ -1838,7 +1891,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
       </div>
       <template #footer>
         <Button label="取消" text @click="permsVisible = false" />
-        <Button label="保存" @click="applyPermsFromWidgetsAndSave" />
+        <Button label="保存" outlined @click="applyPermsFromWidgetsAndSave" />
       </template>
     </Dialog>
   </div>
