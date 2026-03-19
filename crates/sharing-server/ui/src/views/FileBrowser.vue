@@ -130,7 +130,10 @@
             :model="breadcrumbItems"
             class="breadcrumb-root"
           >
-            <!-- 自定义项：省略号「…」为纯文本，避免 <a href="#"> 可点或污染历史 -->
+            <!--
+              自定义项：省略号为纯文本；
+              其余项须同时支持「仅图标」（Home）与「文字段」，否则 Home 会因无 label 而空白。
+            -->
             <template #item="{ item, label, props }">
               <span
                 v-if="isBreadcrumbEllipsisItem(item)"
@@ -140,7 +143,8 @@
                 title="中间路径已省略，请通过首页或逐层「..」返回"
               >{{ label }}</span>
               <a v-else v-bind="props.action">
-                <span v-bind="props.label">{{ label }}</span>
+                <span v-if="item.icon" v-bind="props.icon" />
+                <span v-if="label != null && String(label).length > 0" v-bind="props.label">{{ label }}</span>
               </a>
             </template>
           </Breadcrumb>
@@ -573,6 +577,8 @@ async function runSearch() {
 const breadcrumbHome = computed(
   (): MenuItem => ({
     icon: 'pi pi-home',
+    /** 供读屏与悬停提示（自定义 #item 时 label 常为空） */
+    title: '共享根目录',
     command: () => {
       const er = effectiveRoot.value
       if (!er) return
@@ -583,21 +589,23 @@ const breadcrumbHome = computed(
 
 /**
  * 路径段数不超过该值时面包屑全部展示（不插入省略项）。
- * 过深时隐藏前缀，仅保留尾部若干段，避免一行被占满。
+ * 阈值略放宽，避免「多几层就只剩 … + 三段」的突兀收缩。
  */
-const BREADCRUMB_SHOW_ALL_MAX = 6
-/** 折叠后至少保留的尾部路径段数（含当前目录名） */
-const BREADCRUMB_TAIL_MIN = 3
-/** 极深路径时多保留一段，便于在超长链中辨位 */
-const BREADCRUMB_TAIL_MAX = 4
+const BREADCRUMB_SHOW_ALL_MAX = 10
+/** 需要折叠时默认保留的尾部段数（含当前目录名） */
+const BREADCRUMB_TAIL_DEFAULT = 5
+/** 极深路径时再多保留一段，减少上下文丢失感 */
+const BREADCRUMB_TAIL_DEEP = 6
+/** 达到该深度后启用 TAIL_DEEP */
+const BREADCRUMB_DEEP_PATH_SEGMENTS = 22
 
 /**
- * 根据总段数自适应尾部保留数量：中等深度用 TAIL_MIN，很深时用 TAIL_MAX。
+ * 自适应尾部段数：浅于 SHOW_ALL_MAX 全显；否则优先多保留尾部，再随深度略增。
  */
 function breadcrumbTailSegmentCount(total: number): number {
   if (total <= BREADCRUMB_SHOW_ALL_MAX) return total
-  if (total >= 18) return BREADCRUMB_TAIL_MAX
-  return BREADCRUMB_TAIL_MIN
+  if (total >= BREADCRUMB_DEEP_PATH_SEGMENTS) return BREADCRUMB_TAIL_DEEP
+  return BREADCRUMB_TAIL_DEFAULT
 }
 
 /** 标记为省略占位项（模板中渲染为不可点击的 span） */
