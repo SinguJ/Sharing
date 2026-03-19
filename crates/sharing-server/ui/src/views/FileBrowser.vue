@@ -84,62 +84,66 @@
       </div>
     </div>
 
-    <!-- 工具条卡片：面包屑 + 扩展名筛选与上传/刷新（文件名搜索已移至顶栏） -->
-    <section class="toolbar-panel surface-card">
-      <div class="toolbar-row breadcrumb-row">
-        <Breadcrumb :model="breadcrumbItems" class="breadcrumb-root" />
-      </div>
-      <div v-if="currentRoot" class="toolbar-row controls-row">
-        <div class="search-group">
-          <InputText
-            v-model="searchExt"
-            placeholder="扩展名，如 jpg,png"
-            class="ext-input ext-input--wide"
-            @input="debouncedSearch"
-          />
+    <!-- 工具条：PrimeVue Toolbar 收拢面包屑与操作区，保持两行纵向堆叠 -->
+    <Toolbar class="toolbar-panel surface-card share-toolbar-panel">
+      <template #start>
+        <div class="share-toolbar-stack">
+          <div class="toolbar-row breadcrumb-row">
+            <Breadcrumb :model="breadcrumbItems" class="breadcrumb-root" />
+          </div>
+          <div v-if="currentRoot" class="toolbar-row controls-row">
+            <div class="search-group">
+              <InputText
+                v-model="searchExt"
+                placeholder="扩展名，如 jpg,png"
+                class="ext-input ext-input--wide"
+                @input="debouncedSearch"
+              />
+            </div>
+            <div class="toolbar-actions">
+              <Button
+                icon="pi pi-upload"
+                text
+                size="small"
+                title="上传文件"
+                :disabled="uploading"
+                @click="triggerFileUpload"
+              />
+              <Button
+                icon="pi pi-folder-open"
+                text
+                size="small"
+                title="上传目录（ZIP）"
+                :disabled="uploading"
+                @click="triggerDirUpload"
+              />
+              <input
+                ref="fileInputRef"
+                type="file"
+                class="hidden-input"
+                multiple
+                @change="onFileSelected"
+              />
+              <input
+                ref="dirInputRef"
+                type="file"
+                class="hidden-input"
+                accept=".zip"
+                @change="onDirSelected"
+              />
+              <Button
+                icon="pi pi-refresh"
+                text
+                size="small"
+                title="刷新"
+                :disabled="uploading"
+                @click="() => loadList()"
+              />
+            </div>
+          </div>
         </div>
-        <div class="toolbar-actions">
-          <Button
-            icon="pi pi-upload"
-            text
-            size="small"
-            title="上传文件"
-            :disabled="uploading"
-            @click="triggerFileUpload"
-          />
-          <Button
-            icon="pi pi-folder-open"
-            text
-            size="small"
-            title="上传目录（ZIP）"
-            :disabled="uploading"
-            @click="triggerDirUpload"
-          />
-          <input
-            ref="fileInputRef"
-            type="file"
-            class="hidden-input"
-            multiple
-            @change="onFileSelected"
-          />
-          <input
-            ref="dirInputRef"
-            type="file"
-            class="hidden-input"
-            accept=".zip"
-            @change="onDirSelected"
-          />
-          <Button
-            icon="pi pi-refresh"
-            text
-            size="small"
-            title="刷新"
-            :disabled="uploading"
-            @click="() => loadList()"
-          />
-        </div>
-      </div>
-    </section>
+      </template>
+    </Toolbar>
 
     <!-- 多目录选择：卡片式布局，带文件夹图标 -->
     <div
@@ -282,6 +286,7 @@ import Menubar from 'primevue/menubar'
 import Menu from 'primevue/menu'
 import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
+import Toolbar from 'primevue/toolbar'
 import type { MenuItem } from 'primevue/menuitem'
 import { isShareDarkMode, toggleShareDarkMode } from '../theme'
 import type { RootInfo, DirEntry } from '../api'
@@ -780,13 +785,30 @@ onMounted(async () => {
     0 8px 32px rgba(0, 0, 0, 0.5);
 }
 
-/* ---------- 工具条面板（与 .surface-card 同用） ---------- */
+/* ---------- 工具条：Toolbar 去默认底框，内层纵向堆叠 ---------- */
 .toolbar-panel {
   padding: 1rem 1.25rem;
   margin-bottom: 1.25rem;
+}
+
+.share-toolbar-stack {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  width: 100%;
+  min-width: 0;
+}
+
+:deep(.share-toolbar-panel.p-toolbar) {
+  border: none;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+}
+
+:deep(.share-toolbar-panel .p-toolbar-start) {
+  width: 100%;
+  min-width: 0;
 }
 
 .toolbar-row {
