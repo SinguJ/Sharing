@@ -24,6 +24,7 @@ import TreeTable from 'primevue/treetable'
 import Tag from 'primevue/tag'
 import Toolbar from 'primevue/toolbar'
 import Listbox from 'primevue/listbox'
+import Select from 'primevue/select'
 import Fieldset from 'primevue/fieldset'
 import Toast from 'primevue/toast'
 import DatePicker from 'primevue/datepicker'
@@ -70,6 +71,11 @@ const settingsNavOptions: { label: string; value: SettingsPanelId; icon: string 
 
 const currentView = ref<ViewId>('main')
 const settingsPanel = ref<SettingsPanelId>('service')
+/**
+ * 打开设置页时由 get_local_ip 填充，用于「局域网」选项的展示值及 host 白名单校验。
+ * 探测失败时为 null，此时「局域网」项置灰且不可用。
+ */
+const settingsProbeLanIp = ref<string | null>(null)
 const statusText = ref('检测中...')
 const statusRunning = ref(false)
 const localIp = ref('-')
@@ -167,6 +173,34 @@ async function refreshStatus(): Promise<void> {
   }
 }
 
+/** 监听地址下拉选项：固定顺序为 本地 → 局域网 → 任意 */
+const listenHostOptions = computed(() => {
+  const ip = settingsProbeLanIp.value
+  const list: { label: string; value: string; disabled?: boolean }[] = [
+    { label: '本地 127.0.0.1', value: '127.0.0.1' },
+  ]
+  if (ip) {
+    list.push({ label: `局域网 ${ip}`, value: ip })
+  } else {
+    list.push({ label: '局域网（不可用）', value: '__lan_unreachable__', disabled: true })
+  }
+  list.push({ label: '任意 0.0.0.0', value: '0.0.0.0' })
+  return list
+})
+
+/**
+ * 监听地址仅允许三选一（或探测到的局域网 IP）；配置文件中的其它值统一回落到 0.0.0.0 并写回。
+ */
+async function normalizeListenHostAfterProbe(lanIp: string | null): Promise<void> {
+  const h = serverHost.value.trim()
+  const lanOk = lanIp !== null && lanIp.length > 0 && h === lanIp
+  const allowed = h === '127.0.0.1' || h === '0.0.0.0' || lanOk
+  if (!allowed) {
+    serverHost.value = '0.0.0.0'
+    await saveConfigSilent()
+  }
+}
+
 function switchSettingsPanel(panel: SettingsPanelId): void {
   const prev = settingsPanel.value
   if (prev === 'service' && panel !== 'service') {
@@ -177,8 +211,24 @@ function switchSettingsPanel(panel: SettingsPanelId): void {
 
 async function goSettings(): Promise<void> {
   await loadConfig()
+  let lan: string | null = null
+  try {
+    const ip = await invoke<string>('get_local_ip')
+    if (ip && typeof ip === 'string' && ip.trim().length > 0) {
+      lan = ip.trim()
+    }
+  } catch {
+    lan = null
+  }
+  settingsProbeLanIp.value = lan
+  await normalizeListenHostAfterProbe(lan)
   showView('settings')
   settingsPanel.value = 'service'
+}
+
+/** 用户在下拉中切换监听地址后立即持久化 */
+async function onServerListenHostChange(): Promise<void> {
+  await saveConfigSilent()
 }
 
 async function backFromSettings(): Promise<void> {
@@ -1000,14 +1050,33 @@ function onPermsStub(): void {
           <Card v-show="settingsPanel === 'service'">
             <template #title>服务配置</template>
             <template #content>
-              <div class="flex flex-column gap-3">
-                <div>
-                  <label class="block mb-1">监听地址</label>
-                  <InputText v-model="serverHost" class="w-full" @blur="saveConfigSilent" />
+              <!-- 监听与端口同一行；窄屏时由 flex-wrap 自动换行 -->
+              <div class="service-config-row flex flex-wrap align-items-end gap-3">
+                <div class="flex-1" style="min-width: 14rem">
+                  <label for="settings-listen-host" class="block mb-1">监听地址</label>
+                  <Select
+                    id="settings-listen-host"
+                    v-model="serverHost"
+                    :options="listenHostOptions"
+                    option-label="label"
+                    option-value="value"
+                    option-disabled="disabled"
+                    class="w-full"
+                    @update:model-value="onServerListenHostChange"
+                  />
                 </div>
-                <div>
-                  <label class="block mb-1">端口</label>
-                  <InputNumber v-model="serverPort" class="w-full" :min="1" :max="65535" @blur="saveConfigSilent" />
+                <div class="service-config-port" style="min-width: 9rem">
+                  <label for="settings-server-port" class="block mb-1">端口</label>
+                  <InputNumber
+                    id="settings-server-port"
+                    v-model="serverPort"
+                    input-class="w-full"
+                    class="w-full"
+                    :min="1"
+                    :max="65535"
+                    :use-grouping="false"
+                    @blur="saveConfigSilent"
+                  />
                 </div>
               </div>
             </template>
