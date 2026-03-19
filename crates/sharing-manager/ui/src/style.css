@@ -291,17 +291,46 @@ body {
   }
 }
 
-/* 主界面 VFS：Prime Tabs + Tree */
+/* 主界面 VFS：Tabs + 内嵌 TreeTable（弱边框、紧凑行高，无额外凹陷阴影） */
 .main-vfs-tabs {
   max-width: 100%;
 }
 
-.main-vfs-tree {
-  font-size: 0.9rem;
-  line-height: 1.5;
+.main-vfs-tabpanels {
+  padding-top: 0.5rem;
 }
 
-.main-vfs-tree-label {
+.main-vfs-treetable {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  border: 1px solid var(--p-content-border-color);
+  border-radius: var(--p-content-border-radius);
+  overflow: hidden;
+}
+
+.main-vfs-treetable :deep(.p-treetable-table) {
+  width: 100%;
+}
+
+.main-vfs-treetable :deep(.p-treetable-thead > tr > th) {
+  padding: 0.35rem 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--p-text-muted-color);
+}
+
+.main-vfs-treetable :deep(.p-treetable-tbody > tr > td) {
+  padding: 0.3rem 0.45rem;
+  vertical-align: middle;
+}
+
+.main-vfs-treetable :deep(.p-treetable-tbody > tr > td .p-treetable-node-toggle-button) {
+  margin-inline-end: 0.15rem;
+}
+
+.main-vfs-name-cell {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -309,13 +338,45 @@ body {
   min-width: 0;
 }
 
-.main-vfs-tree-label--expired {
+.main-vfs-name-cell__text {
+  word-break: break-word;
+}
+
+.main-vfs-name-cell--expired {
   opacity: 0.45;
 }
 
-.main-vfs-tree-lock {
+.main-vfs-lock {
   font-size: 0.75rem;
   opacity: 0.85;
+}
+
+.main-vfs-map-cell {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* 权限列图标：允许偏亮绿，禁止为暗淡灰 */
+.main-vfs-perm-icons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.35rem;
+}
+
+.main-vfs-perm-icons__i {
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+.main-vfs-perm-icons__i--on {
+  color: var(--p-green-400, #4ade80);
+}
+
+.main-vfs-perm-icons__i--off {
+  color: var(--p-text-muted-color);
+  opacity: 0.35;
 }
 
 .tree-node {
