@@ -1,6 +1,6 @@
 //! 路由定义
 //!
-//! RESTful API 设计，无 legacy 兼容。Web 共享页来自 web-share 构建产物，通过 include_dir 内嵌。
+//! RESTful API 设计，无 legacy 兼容。Web 共享页来自本 crate `ui/` 的构建产物，通过 include_dir 内嵌。
 
 use axum::{
     extract::Path,
@@ -20,9 +20,9 @@ use crate::items_handler::{
 use crate::search_handler::search;
 use sharing_core::Config;
 
-/// 内嵌的 web-share 构建产物（由 build.rs 在构建前生成）
+/// 内嵌的共享页构建产物（由 build.rs 在 ui/ 下 npm build 生成）
 #[allow(dead_code)]
-static WEB_DIST: Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../web-share/dist");
+static WEB_DIST: Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/ui/dist");
 
 /// 创建 Axum 路由
 pub fn create_router(config: Config) -> Router {
