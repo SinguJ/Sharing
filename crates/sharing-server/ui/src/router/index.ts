@@ -10,9 +10,10 @@ import FileBrowser from '../views/FileBrowser.vue'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '', name: 'share-home', component: FileBrowser },
+    // Vue Router 4 要求 path 以 / 开头；空串会抛错导致整页白屏
+    { path: '/', name: 'share-home', component: FileBrowser },
     {
-      path: ':pathMatch(.*)*',
+      path: '/:pathMatch(.*)*',
       name: 'share-browse',
       component: FileBrowser,
     },
