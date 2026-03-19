@@ -1,11 +1,17 @@
 /**
  * 管理端全局样式：在 PrimeVue 之上做布局与树形表格的少量定制
  */
+/* 与 main.ts 中 darkModeSelector: false 一致，减少 WebView 内原生控件与页面主题不一致 */
+:root {
+  color-scheme: light;
+}
+
 body {
   margin: 0;
   font-family: system-ui, sans-serif;
-  background: var(--p-surface-50, #f8fafc);
-  color: var(--p-text-color, #0f172a);
+  /* 使用 Aura 浅色语义 token，与 Panel/Card/Dialog 表面一致 */
+  background: var(--p-surface-ground);
+  color: var(--p-text-color);
 }
 
 #app {
