@@ -158,6 +158,7 @@ const vfsDetailTitle = computed(() => {
 })
 
 const vfsDetailNameModel = ref('')
+const vfsDetailNameEditing = ref(false)
 
 watch(currentEditingVfsIndex, (i) => {
   if (i >= 0) {
@@ -282,6 +283,15 @@ async function onVfsDetailNameBlur(): Promise<void> {
     v.name = vfsDetailNameModel.value.trim() || '未命名'
     await saveConfigSilent()
   }
+}
+
+function startEditVfsDetailName(): void {
+  vfsDetailNameEditing.value = true
+}
+
+async function saveVfsDetailNameEdit(): Promise<void> {
+  await onVfsDetailNameBlur()
+  vfsDetailNameEditing.value = false
 }
 
 function addVfs(): void {
@@ -929,10 +939,6 @@ function onVfsRowDblClick(e: { data: VirtualFileSystem; index: number }): void {
   }
 }
 
-function onPermsStub(): void {
-  toast.add({ severity: 'info', summary: '该节点尚未挂载', detail: '无可配置文件系统权限' })
-}
-
 /** 详情页 TreeTable 数据源（单根，与主界面结构一致并带 mount 下标） */
 const detailVfsTableRoots = computed(() => {
   if (currentEditingVfsIndex.value < 0) return []
@@ -1381,47 +1387,60 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
     <!-- VFS 详情：顶栏 + TreeTable（名称 / 映射 / 操作，无表头） -->
     <div v-show="currentView === 'vfsDetail'">
       <template v-if="treeForDetail">
-        <header class="manager-page-header vfs-detail-page-header mb-4" aria-label="虚拟文件系统详情顶栏">
-          <Button
-            icon="pi pi-arrow-left"
-            rounded
-            outlined
-            severity="secondary"
-            class="manager-page-header__back"
-            aria-label="返回"
-            @click="closeVfsDetail"
-          />
-          <div class="flex align-items-center justify-content-between flex-wrap gap-3 w-full min-w-0 flex-1">
-            <div class="flex align-items-center flex-wrap gap-3 min-w-0">
-              <Tag :value="vfsDetailTitle" severity="secondary" class="vfs-detail-id-tag font-mono text-sm shrink-0" />
-              <InputGroup class="vfs-detail-name-inputgroup" style="width: 16rem; max-width: 100%; min-width: 12rem">
-                <InputGroupAddon><i class="pi pi-bookmark" aria-hidden="true" /></InputGroupAddon>
-                <FloatLabel variant="on">
-                  <InputText
-                    id="vfs-detail-display-name"
-                    v-model="vfsDetailNameModel"
-                    class="w-full"
-                    @blur="onVfsDetailNameBlur"
-                  />
-                  <label for="vfs-detail-display-name">名称</label>
-                </FloatLabel>
-              </InputGroup>
-            </div>
+        <div class="vfs-detail-layout">
+          <header class="manager-page-header vfs-detail-page-header" aria-label="虚拟文件系统详情顶栏">
             <Button
-              label="清理无效挂载点"
-              icon="pi pi-trash"
-              severity="danger"
-              class="vfs-detail-compact-btn shrink-0"
-              @click="clearExpiredMounts"
+              icon="pi pi-arrow-left"
+              rounded
+              outlined
+              severity="secondary"
+              class="manager-page-header__back"
+              aria-label="返回"
+              @click="closeVfsDetail"
             />
-          </div>
-        </header>
+            <div class="vfs-detail-header-main">
+              <div class="vfs-detail-name-inline">
+                <Tag :value="vfsDetailTitle" severity="secondary" class="vfs-detail-id-tag font-mono text-sm shrink-0" />
+                <span v-if="!vfsDetailNameEditing" class="vfs-detail-name-text">{{ vfsDetailNameModel || '未命名' }}</span>
+                <InputText
+                  v-else
+                  id="vfs-detail-display-name"
+                  v-model="vfsDetailNameModel"
+                  class="vfs-detail-name-editor"
+                  @keydown.enter="saveVfsDetailNameEdit"
+                />
+                <Button
+                  v-if="!vfsDetailNameEditing"
+                  icon="pi pi-pencil"
+                  text
+                  class="vfs-detail-compact-btn"
+                  aria-label="修改名称"
+                  title="修改名称"
+                  @click="startEditVfsDetailName"
+                />
+                <Button
+                  v-else
+                  icon="pi pi-check"
+                  text
+                  class="vfs-detail-compact-btn"
+                  aria-label="保存名称"
+                  title="保存名称"
+                  @click="saveVfsDetailNameEdit"
+                />
+              </div>
+              <Button
+                icon="pi pi-trash"
+                label="清理无效挂载点"
+                severity="danger"
+                class="vfs-detail-compact-btn"
+                @click="clearExpiredMounts"
+              />
+            </div>
+          </header>
 
-        <Card class="vfs-detail-tree-card">
-          <template #content>
-            <p class="text-sm text-surface-600 mb-3">
-              先使用系统选择器选定路径，再在配置窗口中确认后生效；双击非根行可打开配置。
-            </p>
+          <Card class="vfs-detail-tree-card vfs-detail-tree-main">
+            <template #title>文件树</template>
+            <template #content>
             <div class="vfs-detail-treetable-wrap" @click="onDetailTreeNativeClick" @dblclick="onDetailTreeNativeDblClick">
             <TreeTable
               :value="detailVfsTableRoots"
@@ -1439,7 +1458,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                     <Tag v-if="node.data?.domainType === 'root'" value="根目录" severity="info" />
                     <Tag
                       v-else-if="node.data?.domainType === 'vdir'"
-                      value="虚拟"
+                      value="虚拟目录"
                       severity="secondary"
                     />
                     <Tag
@@ -1452,7 +1471,9 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                       value="文件映射"
                       severity="warn"
                     />
-                    <span class="vfs-detail-name-cell__text">{{ node.label }}</span>
+                    <span class="vfs-detail-name-cell__text">{{
+                      node.data?.domainType === 'root' ? '' : node.label
+                    }}</span>
                     <i
                       v-if="node.data?.accessCode"
                       class="pi pi-lock vfs-detail-lock"
@@ -1485,23 +1506,26 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                     >
                       <Button
                         icon="pi pi-folder-plus"
-                        label="子目录"
+                        text
                         class="vfs-detail-compact-btn"
                         title="子目录"
+                        aria-label="子目录"
                         @click="openVirtualDirModal(currentEditingVfsIndex, node.data.path)"
                       />
                       <Button
                         icon="pi pi-folder"
-                        label="挂载目录"
+                        text
                         class="vfs-detail-compact-btn"
                         title="挂载目录"
+                        aria-label="挂载目录"
                         @click="addMountDirectory(currentEditingVfsIndex, node.data.path)"
                       />
                       <Button
                         icon="pi pi-file"
-                        label="挂载文件"
+                        text
                         class="vfs-detail-compact-btn"
                         title="挂载文件"
+                        aria-label="挂载文件"
                         @click="addMountFile(currentEditingVfsIndex, node.data.path)"
                       />
                     </template>
@@ -1511,17 +1535,6 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                       title="权限"
                       aria-label="权限"
                       @click="openPermsModal(currentEditingVfsIndex, node.data.mountIndex)"
-                    >
-                      <template #icon>
-                        <ManagerPermSvg name="perm-shield" class="tree-table-perm-btn-icon" />
-                      </template>
-                    </Button>
-                    <Button
-                      v-else-if="node.data?.domainType === 'vdir'"
-                      class="vfs-detail-compact-btn"
-                      title="该节点尚未挂载，无可配置文件系统权限"
-                      aria-label="权限（不可用）"
-                      @click="onPermsStub"
                     >
                       <template #icon>
                         <ManagerPermSvg name="perm-shield" class="tree-table-perm-btn-icon" />
@@ -1557,8 +1570,9 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
               </Column>
             </TreeTable>
             </div>
-          </template>
-        </Card>
+            </template>
+          </Card>
+        </div>
       </template>
     </div>
 

@@ -411,6 +411,43 @@ body {
   align-items: flex-start;
 }
 
+.vfs-detail-layout {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.75rem;
+  min-height: calc(100vh - 10rem);
+}
+
+.vfs-detail-header-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.vfs-detail-name-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.vfs-detail-name-text {
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--p-text-color);
+}
+
+.vfs-detail-name-editor {
+  width: min(18rem, 45vw);
+}
+
+.vfs-detail-tree-main {
+  min-height: 0;
+}
+
 .vfs-detail-id-tag.p-tag {
   font-weight: 500;
 }
@@ -558,5 +595,12 @@ body {
 
   .vfs-perms-section--span2 {
     grid-column: 1;
+  }
+}
+
+@media (max-width: 640px) {
+  .vfs-detail-header-main {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
