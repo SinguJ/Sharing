@@ -44,7 +44,7 @@ import {
   normalizePath,
   sortTreeChildren,
 } from '@/lib/vfsTree'
-import type { DirPermissions, TreeNode } from '@/types/config'
+import type { DirPermissions, TreeNode, VirtualFileSystem } from '@/types/config'
 import TreeTableRow from '@/components/TreeTableRow.vue'
 import MainVfsPermissionIcons from '@/components/MainVfsPermissionIcons.vue'
 
@@ -800,9 +800,15 @@ watch(
   { flush: 'post' },
 )
 
-/** 设置页 VFS 表格双击进入详情 */
-function onVfsRowDblClick(e: { index: number }): void {
-  openVfsDetail(e.index)
+/**
+ * 设置页 VFS 表格双击进入详情：优先按 id 解析行下标，避免排序/索引与数据源不一致。
+ */
+function onVfsRowDblClick(e: { data: VirtualFileSystem; index: number }): void {
+  const byId = virtualFileSystems.value.findIndex((v) => v.id === e.data.id)
+  const i = byId >= 0 ? byId : e.index
+  if (i >= 0 && i < virtualFileSystems.value.length) {
+    openVfsDetail(i)
+  }
 }
 
 function onPermsStub(): void {
@@ -1096,7 +1102,11 @@ function onPermsStub(): void {
               <DataTable
                 :value="virtualFileSystems"
                 data-key="id"
+                class="settings-vfs-datatable w-full"
                 striped-rows
+                show-gridlines
+                row-hover
+                :row-class="() => 'settings-vfs-datatable__row'"
                 @row-dblclick="onVfsRowDblClick"
               >
                 <Column field="id" header="ID" />

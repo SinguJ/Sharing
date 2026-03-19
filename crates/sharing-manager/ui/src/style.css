@@ -248,6 +248,32 @@ body {
   padding: 0.55rem 0.65rem;
 }
 
+/* 设置页 VFS 列表：加强表格边界与悬停，提示行可双击 */
+.settings-vfs-datatable {
+  border: 1px solid var(--p-content-border-color);
+  border-radius: var(--p-content-border-radius);
+  overflow: hidden;
+}
+
+.settings-vfs-datatable :deep(.p-datatable-thead > tr > th) {
+  padding: 0.45rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--p-text-muted-color);
+  background: var(--p-surface-800, rgba(255, 255, 255, 0.04));
+}
+
+.settings-vfs-datatable :deep(.p-datatable-tbody > tr > td) {
+  padding: 0.45rem 0.55rem;
+  vertical-align: middle;
+}
+
+.settings-vfs-datatable :deep(.p-datatable-tbody > tr.settings-vfs-datatable__row) {
+  cursor: pointer;
+}
+
 @media (max-width: 640px) {
   .settings-layout {
     grid-template-columns: 1fr;
