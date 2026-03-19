@@ -196,12 +196,20 @@
         <!-- 文件列表：DataTable 提供行结构、空状态插槽与后续扩展（排序等） -->
         <DataTable
           v-else
+          v-model:selection="selectedRows"
           :value="entries"
           data-key="path"
+          row-hover
           :row-class="fileRowClass"
           class="share-file-table"
           @row-click="onFileRowClick"
         >
+        <!-- 多选：仅通过复选列切换选中，避免与后续双击打开目录/预览冲突 -->
+        <Column
+          selection-mode="multiple"
+          :exportable="false"
+          header-style="width: 3rem; box-sizing: border-box"
+        />
         <template #empty>
           <div class="share-empty-wrap share-empty-in-table">
             <Message severity="secondary" :closable="false" class="share-empty-message">
@@ -352,6 +360,8 @@ const roots = ref<RootInfo[]>([])
 /** 目录打包下载进行中：记录 path，用于按钮 loading */
 const zipBusyPath = ref<string | null>(null)
 const entries = ref<DirEntry[]>([])
+/** 表格多选行（切换目录或刷新列表时清空，避免残留选中态） */
+const selectedRows = ref<DirEntry[]>([])
 const loading = ref(false)
 const error = ref('')
 const showWantSharing = ref(false)
@@ -756,6 +766,7 @@ async function downloadSharing() {
 watch(
   [effectiveRoot, effectiveVirtualPath],
   () => {
+    selectedRows.value = []
     if (!effectiveRoot.value) return
     if (searchQuery.value.trim() || searchExt.value.trim()) {
       runSearch()
@@ -765,6 +776,11 @@ watch(
   },
   { immediate: true }
 )
+
+// 检索结果或条目集变化时清空多选，避免选中项与当前列表不一致
+watch(entries, () => {
+  selectedRows.value = []
+})
 
 onMounted(async () => {
   isDarkUi.value = isShareDarkMode()
@@ -1197,6 +1213,13 @@ onMounted(async () => {
 :deep(.share-file-table .p-datatable-tbody > tr > td) {
   border-color: var(--p-surface-border);
   color: var(--p-text-color);
+}
+
+/* 行悬停：Prime row-hover 已加高亮类，此处补过渡使反馈更顺滑 */
+:deep(.share-file-table .p-datatable-tbody > tr) {
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 :deep(.share-file-table .p-datatable-tbody > tr.share-row-dir) {
