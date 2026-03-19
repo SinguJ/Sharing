@@ -197,12 +197,12 @@
         <DataTable
           v-else
           v-model:selection="selectedRows"
-          :value="entries"
+          :value="displayEntries"
           data-key="path"
           row-hover
           :row-class="fileRowClass"
           class="share-file-table"
-          @row-click="onFileRowClick"
+          @row-dblclick="onFileRowDblClick"
         >
         <!-- 多选：仅通过复选列切换选中，避免与后续双击打开目录/预览冲突 -->
         <Column
@@ -221,7 +221,13 @@
           <template #body="{ data }">
             <div class="file-cell-main">
               <i
-                :class="data.is_dir ? 'pi pi-folder' : 'pi pi-file'"
+                :class="
+                  isParentEntry(data)
+                    ? 'pi pi-arrow-circle-up'
+                    : data.is_dir
+                      ? 'pi pi-folder'
+                      : 'pi pi-file'
+                "
                 aria-hidden="true"
               />
               <span class="name">{{ data.name }}</span>
@@ -245,7 +251,7 @@
               <!-- 使用 Button as="a"：与全局 Button 样式一致，并保留 download / target 等原生链接语义 -->
               <!-- 目录 ZIP：服务端可能长时间打包，用 fetch+Blob 并显示 loading，避免「假死」无反馈 -->
               <Button
-                v-if="data.is_dir"
+                v-if="data.is_dir && !isParentEntry(data)"
                 variant="text"
                 rounded
                 icon="pi pi-download"
@@ -254,7 +260,7 @@
                 aria-label="打包下载"
                 @click="downloadDirectoryZip(data)"
               />
-              <template v-else>
+              <template v-else-if="!isParentEntry(data)">
                 <Button
                   as="a"
                   variant="text"
@@ -386,6 +392,12 @@ const isDarkUi = ref(false)
  * 当前选中的根目录在界面上的展示名称（用于顶栏居中）
  * 无选中时提示用户选择，避免空白
  */
+/**
+ * 表格首行「..」使用的虚拟 path，避免与真实文件路径冲突。
+ * 检索模式下不插入此行，以免与跨目录搜索结果语义冲突。
+ */
+const PARENT_ENTRY_PATH = '__share_parent__'
+
 /** 从 URL pathMatch 解析出的段（/share 之后） */
 const routeSegments = computed(() => pathMatchSegments(route.params.pathMatch))
 
@@ -410,6 +422,26 @@ const effectiveVirtualPath = computed((): string =>
 const showRootSelector = computed(
   () => roots.value.length > 1 && !parsedUrlPath.value.root
 )
+
+/**
+ * 目录浏览列表：非检索时在首行插入「..」，便于双击返回上一级或多根时回到选根界面。
+ */
+const displayEntries = computed((): DirEntry[] => {
+  const searching =
+    searchQuery.value.trim().length > 0 || searchExt.value.trim().length > 0
+  if (searching) return entries.value
+  const parentRow: DirEntry = {
+    name: '..',
+    path: PARENT_ENTRY_PATH,
+    is_dir: true,
+  }
+  return [parentRow, ...entries.value]
+})
+
+/** 是否为合成的上一级占位行 */
+function isParentEntry(row: DirEntry): boolean {
+  return row.path === PARENT_ENTRY_PATH
+}
 
 /** 枢纽页单根等待跳转时的提示文案 */
 const hubLoadingHint = computed(() => {
@@ -536,14 +568,43 @@ function formatSize(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
 }
 
-/** 目录行与文件行区分光标样式（目录行可点击进入子路径） */
+/** 目录行 / 文件行 / 上一级占位行 的样式与光标（双击打开，故目录行仍用手型提示可交互） */
 function fileRowClass(data: DirEntry) {
+  if (isParentEntry(data)) return 'share-row-parent'
   return data.is_dir ? 'share-row-dir' : 'share-row-file'
 }
 
-/** 表格行点击打开子目录；操作列在模板中用 @click.stop 避免触发行导航 */
-function onFileRowClick(e: { data: DirEntry }) {
-  if (e.data.is_dir) navigate(e.data.path)
+/**
+ * 双击：「..」→ 根目录且多根时回枢纽选根页，否则进入上一级；目录→进入；文件→预览（扩展名策略在后续提交收紧）。
+ */
+function onFileRowDblClick(e: { data: DirEntry }) {
+  const row = e.data
+  if (isParentEntry(row)) {
+    goParentOrRootSelector()
+    return
+  }
+  if (row.is_dir) {
+    navigate(row.path)
+    return
+  }
+  const er = effectiveRoot.value
+  if (!er) return
+  window.open(itemsPreviewUrl(er, row.path), '_blank', 'noopener,noreferrer')
+}
+
+/** 在虚拟根目录双击「..」：进入 /share 枢纽（多根显示选根卡片）；否则进入上一级路径 */
+function goParentOrRootSelector() {
+  const er = effectiveRoot.value
+  if (!er) return
+  const vpRaw = effectiveVirtualPath.value.replace(/\/+$/, '') || '/'
+  if (vpRaw === '/' || vpRaw === '') {
+    router.push({ path: '/' })
+    return
+  }
+  const parts = vpRaw.split('/').filter(Boolean)
+  parts.pop()
+  const parentPath = parts.length > 0 ? '/' + parts.join('/') : '/'
+  navigate(parentPath)
 }
 
 async function loadRoots() {
@@ -781,6 +842,17 @@ watch(
 watch(entries, () => {
   selectedRows.value = []
 })
+
+// 「..」行不参与多选，避免表头全选选中占位行
+watch(
+  selectedRows,
+  (sel) => {
+    if (!sel?.length) return
+    const next = sel.filter((r) => !isParentEntry(r))
+    if (next.length !== sel.length) selectedRows.value = next
+  },
+  { deep: true }
+)
 
 onMounted(async () => {
   isDarkUi.value = isShareDarkMode()
@@ -1222,6 +1294,12 @@ onMounted(async () => {
     box-shadow 0.15s ease;
 }
 
+:deep(.share-file-table .p-datatable-tbody > tr.share-row-parent) {
+  cursor: pointer;
+  background: color-mix(in srgb, var(--p-surface-500) 8%, transparent);
+  font-weight: 600;
+}
+
 :deep(.share-file-table .p-datatable-tbody > tr.share-row-dir) {
   cursor: pointer;
   background: color-mix(in srgb, var(--p-primary-color) 6%, transparent);
@@ -1247,6 +1325,10 @@ onMounted(async () => {
 .file-cell-main > i {
   flex-shrink: 0;
   font-size: 1.15rem;
+}
+
+:deep(.share-row-parent .file-cell-main > .pi-arrow-circle-up) {
+  color: var(--p-primary-color);
 }
 
 :deep(.share-row-dir .file-cell-main > .pi-folder) {
