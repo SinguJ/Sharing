@@ -23,7 +23,7 @@ import TabPanel from 'primevue/tabpanel'
 import TreeTable from 'primevue/treetable'
 import Tag from 'primevue/tag'
 import Toolbar from 'primevue/toolbar'
-import SelectButton from 'primevue/selectbutton'
+import Listbox from 'primevue/listbox'
 import Fieldset from 'primevue/fieldset'
 import Toast from 'primevue/toast'
 import DatePicker from 'primevue/datepicker'
@@ -60,6 +60,13 @@ const {
 
 type ViewId = 'main' | 'settings' | 'vfsDetail'
 type SettingsPanelId = 'service' | 'vfs' | 'cache'
+
+/** 设置页左侧导航项：Listbox 使用 label/value，icon 用于选项模板 */
+const settingsNavOptions: { label: string; value: SettingsPanelId; icon: string }[] = [
+  { label: '服务', value: 'service', icon: 'pi pi-server' },
+  { label: '虚拟文件系统', value: 'vfs', icon: 'pi pi-database' },
+  { label: '缓存', value: 'cache', icon: 'pi pi-save' },
+]
 
 const currentView = ref<ViewId>('main')
 const settingsPanel = ref<SettingsPanelId>('service')
@@ -966,19 +973,27 @@ function onPermsStub(): void {
       </Toolbar>
 
       <div class="settings-layout">
-        <div class="flex flex-column gap-2">
-          <SelectButton
+        <div class="settings-nav-wrap">
+          <Listbox
             :model-value="settingsPanel"
-            :options="[
-              { label: '服务', value: 'service' },
-              { label: '虚拟文件系统', value: 'vfs' },
-              { label: '缓存', value: 'cache' },
-            ]"
+            :options="settingsNavOptions"
             option-label="label"
             option-value="value"
-            class="w-full flex flex-column"
+            class="settings-nav-listbox w-full"
+            list-style="max-height: none"
+            :pt="{
+              list: { class: 'settings-nav-listbox__list' },
+            }"
+            aria-label="设置分类"
             @update:model-value="(v) => switchSettingsPanel(v as SettingsPanelId)"
-          />
+          >
+            <template #option="{ option }">
+              <span class="flex align-items-center gap-2">
+                <i :class="option.icon" aria-hidden="true" />
+                <span>{{ option.label }}</span>
+              </span>
+            </template>
+          </Listbox>
         </div>
 
         <div>

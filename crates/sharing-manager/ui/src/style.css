@@ -229,9 +229,23 @@ body {
 
 .settings-layout {
   display: grid;
-  grid-template-columns: 160px 1fr;
+  grid-template-columns: minmax(12.5rem, 14rem) 1fr;
   gap: 1rem;
   align-items: start;
+}
+
+/* 设置侧栏 Listbox：像菜单一样占满宽度、圆角与内容区对齐 */
+.settings-nav-wrap {
+  position: sticky;
+  top: 0.5rem;
+}
+
+.settings-nav-listbox :deep(.p-listbox-list-container) {
+  border-radius: var(--p-content-border-radius);
+}
+
+.settings-nav-listbox :deep(.p-listbox-option) {
+  padding: 0.55rem 0.65rem;
 }
 
 @media (max-width: 640px) {
