@@ -238,11 +238,8 @@
         <Column field="name" header="名称">
           <template #body="{ data }">
             <div class="file-cell-main">
-              <!-- 「..」与普通目录同为 is_dir，统一用文件夹图标与 share-row-dir 行样式 -->
-              <i
-                :class="data.is_dir ? 'pi pi-folder' : 'pi pi-file'"
-                aria-hidden="true"
-              />
+              <!-- 受保护目录：未存访问码为锁 + 淡黄底；已存为开锁图标，行样式与普通目录一致 -->
+              <i :class="dirEntryIconClass(data)" aria-hidden="true" />
               <span class="name">{{ data.name }}</span>
             </div>
           </template>
@@ -385,6 +382,10 @@ const roots = ref<RootInfo[]>([])
 /** 目录打包下载进行中：记录 path，用于按钮 loading */
 const zipBusyPath = ref<string | null>(null)
 const entries = ref<DirEntry[]>([])
+/**
+ * 访问码写入 session 后强制刷新行 class（sessionStorage 非响应式，需手动 bump）
+ */
+const accessUiTick = ref(0)
 /** 表格多选行（切换目录或刷新列表时清空，避免残留选中态） */
 const selectedRows = ref<DirEntry[]>([])
 const loading = ref(false)
@@ -463,6 +464,34 @@ const displayEntries = computed((): DirEntry[] => {
 /** 是否为合成的上一级占位行 */
 function isParentEntry(row: DirEntry): boolean {
   return row.path === PARENT_ENTRY_PATH
+}
+
+/**
+ * 本地是否已为该目录路径所需的全部受保护挂载保存访问码（sessionStorage 映射 + 仅一段时的 Cookie 兜底）。
+ */
+function isDirAccessUnlocked(data: DirEntry): boolean {
+  if (!data.access_code_required) return true
+  const mpaths = data.protected_mount_paths
+  const er = effectiveRoot.value
+  if (!er || !mpaths?.length) return false
+  const map = getMountAccessCodesMap(er)
+  const cookie = getAccessCodeFromCookie(er)
+  return mpaths.every((mp) => {
+    if (map[mp]?.trim()) return true
+    if (mpaths.length === 1 && cookie?.trim()) return true
+    return false
+  })
+}
+
+/** 名称列图标：受保护目录用锁/开锁，其余同原文件夹/文件（依赖 accessUiTick 以在写入 session 后刷新） */
+function dirEntryIconClass(data: DirEntry): string {
+  void accessUiTick.value
+  if (isParentEntry(data)) return 'pi pi-folder'
+  if (data.is_dir && data.access_code_required) {
+    return isDirAccessUnlocked(data) ? 'pi pi-lock-open' : 'pi pi-lock'
+  }
+  if (data.is_dir) return 'pi pi-folder'
+  return 'pi pi-file'
 }
 
 /** 枢纽页单根等待跳转时的提示文案 */
@@ -649,9 +678,19 @@ function formatSize(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
 }
 
-/** 目录行与文件行样式；「..」占位行 is_dir 为 true，与普通文件夹共用 share-row-dir */
+/**
+ * 目录/文件行样式；受保护且本地未存码时附加淡黄底（accessUiTick 用于 session 更新后重算行 class）。
+ */
 function fileRowClass(data: DirEntry) {
-  return data.is_dir ? 'share-row-dir' : 'share-row-file'
+  void accessUiTick.value
+  if (isParentEntry(data)) return 'share-row-dir'
+  if (data.is_dir) {
+    if (data.access_code_required && !isDirAccessUnlocked(data)) {
+      return 'share-row-dir share-row-dir-protected-locked'
+    }
+    return 'share-row-dir'
+  }
+  return 'share-row-file'
 }
 
 /**
@@ -759,6 +798,7 @@ function submitAccessCode() {
   }
   mergeMountAccessCodes(root, partial)
   setAccessCodeCookie(root, partial[paths[0]] ?? '')
+  accessUiTick.value++
   accessCodeVisible.value = false
   accessCodeRetry?.()
 }
@@ -1452,6 +1492,24 @@ onMounted(async () => {
   cursor: pointer;
   background: color-mix(in srgb, var(--p-primary-color) 6%, transparent);
   font-weight: 600;
+}
+
+/* 受保护目录且本地尚未保存所需访问码：淡黄底，与已解锁行区分 */
+:deep(.share-file-table .p-datatable-tbody > tr.share-row-dir-protected-locked) {
+  background: color-mix(in srgb, #f5d76e 32%, var(--p-surface-0));
+}
+
+:global(html.share-dark)
+  :deep(.share-file-table .p-datatable-tbody > tr.share-row-dir-protected-locked) {
+  background: color-mix(in srgb, #b8860b 22%, var(--p-surface-900));
+}
+
+:deep(.share-row-dir .file-cell-main > .pi-lock) {
+  color: var(--p-orange-500);
+}
+
+:deep(.share-row-dir .file-cell-main > .pi-lock-open) {
+  color: var(--p-primary-color);
 }
 
 :deep(.share-file-table .p-datatable-tbody > tr.share-row-file) {

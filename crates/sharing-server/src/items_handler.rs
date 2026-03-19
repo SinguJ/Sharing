@@ -13,7 +13,9 @@ use serde::Deserialize;
 use std::path::Path as StdPath;
 
 use crate::handlers::{check_access_code, resolve_root_path, ServerState};
-use crate::vfs::{is_virtual_dir, list_dir as vfs_list_dir, resolve_path};
+use crate::vfs::{
+    collect_protected_mount_paths, is_virtual_dir, list_dir as vfs_list_dir, resolve_path,
+};
 use crate::zip_handler;
 
 /// Items 查询参数
@@ -78,12 +80,24 @@ pub async fn get_items(
         let dir_entries: Vec<serde_json::Value> = entries
             .into_iter()
             .map(|e| {
+                // 目录：标注访问码链，供前端显示锁/解锁与淡黄底
+                let (access_code_required, protected_mount_paths) = if e.is_dir {
+                    let pnorm = normalize_path(&e.path);
+                    match collect_protected_mount_paths(&state.config, &root, &pnorm) {
+                        Some(pm) if !pm.is_empty() => (true, pm),
+                        _ => (false, Vec::<String>::new()),
+                    }
+                } else {
+                    (false, Vec::new())
+                };
                 serde_json::json!({
                     "type": if e.is_dir { "directory" } else { "file" },
                     "name": e.name,
                     "path": e.path,
                     "size": e.size,
                     "modified": e.modified,
+                    "access_code_required": access_code_required,
+                    "protected_mount_paths": protected_mount_paths,
                 })
             })
             .collect();

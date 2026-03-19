@@ -42,6 +42,10 @@ export interface DirEntry {
   is_dir: boolean
   size?: number
   modified?: string
+  /** 进入该路径是否需要访问码（服务端根据挂载配置计算） */
+  access_code_required?: boolean
+  /** 须满足的受保护挂载虚拟路径序列（与加密头顺序一致，供本地校验是否已存码） */
+  protected_mount_paths?: string[]
 }
 
 export interface PlatformInfo {
@@ -253,7 +257,15 @@ export async function fetchItems(
 
 /** 将 fetchItems 的 children 转为 DirEntry[]（供 FileBrowser 使用） */
 export function itemsToEntries(
-  children: Array<{ type: string; name: string; path: string; size?: number; modified?: string }>
+  children: Array<{
+    type: string
+    name: string
+    path: string
+    size?: number
+    modified?: string
+    access_code_required?: boolean
+    protected_mount_paths?: string[]
+  }>
 ): DirEntry[] {
   return (children ?? []).map((c) => ({
     name: c.name,
@@ -261,6 +273,10 @@ export function itemsToEntries(
     is_dir: c.type === 'directory',
     size: c.size,
     modified: c.modified,
+    access_code_required: c.access_code_required === true,
+    protected_mount_paths: Array.isArray(c.protected_mount_paths)
+      ? c.protected_mount_paths
+      : undefined,
   }))
 }
 
