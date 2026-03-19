@@ -1,0 +1,121 @@
+/**
+ * 管理端全局样式：在 PrimeVue 之上做布局与树形表格的少量定制
+ */
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background: var(--p-surface-50, #f8fafc);
+  color: var(--p-text-color, #0f172a);
+}
+
+#app {
+  min-height: 100vh;
+}
+
+.manager-container {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1rem 1.25rem 2rem;
+}
+
+.manager-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.manager-subtitle {
+  margin: 0.25rem 0 0;
+  opacity: 0.75;
+  font-size: 0.9rem;
+}
+
+.tree-table-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+  min-height: 2rem;
+}
+
+.tree-table-row:hover {
+  background: var(--p-surface-100, #f1f5f9);
+}
+
+.tree-table-row.selected {
+  outline: 2px solid var(--p-primary-color, #3b82f6);
+}
+
+.tree-table-row.expired {
+  opacity: 0.45;
+}
+
+.tree-table-label {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.tree-table-actions {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem;
+  align-items: center;
+}
+
+.tree-type-badge {
+  font-size: 0.65rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  margin-right: 0.25rem;
+  vertical-align: middle;
+}
+
+.tree-type-badge--vdir {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.tree-type-badge--dir {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.tree-type-badge--file {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 640px) {
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vfs-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+}
+
+.vfs-tree {
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.tree-node {
+  padding: 0.15rem 0;
+}
