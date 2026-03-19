@@ -588,24 +588,19 @@ const breadcrumbHome = computed(
 )
 
 /**
- * 路径段数不超过该值时面包屑全部展示（不插入省略项）。
- * 阈值略放宽，避免「多几层就只剩 … + 三段」的突兀收缩。
+ * 面包屑上**最多同时展示**的路径段数（不含 Home）。
+ * - 段数 ≤ 该值：不插入「...」，全部展示。
+ * - 段数 > 该值：插入「...」，且**尾部始终保留与本值相同数量的段**（或 total-1 与取小），
+ *   仅从路径**最左侧**逐段吃进；每下钻一级一般只多藏 1 段，避免「6 级全显 → 7 级突然只剩 3、4 段」的跳变观感。
  */
-const BREADCRUMB_SHOW_ALL_MAX = 10
-/** 需要折叠时默认保留的尾部段数（含当前目录名） */
-const BREADCRUMB_TAIL_DEFAULT = 5
-/** 极深路径时再多保留一段，减少上下文丢失感 */
-const BREADCRUMB_TAIL_DEEP = 6
-/** 达到该深度后启用 TAIL_DEEP */
-const BREADCRUMB_DEEP_PATH_SEGMENTS = 22
+const BREADCRUMB_MAX_VISIBLE_SEGMENTS = 10
 
 /**
- * 自适应尾部段数：浅于 SHOW_ALL_MAX 全显；否则优先多保留尾部，再随深度略增。
+ * 超过上限后的尾部可见段数：恒为 min(上限, total-1)，保证至少折叠掉最左 1 段。
  */
-function breadcrumbTailSegmentCount(total: number): number {
-  if (total <= BREADCRUMB_SHOW_ALL_MAX) return total
-  if (total >= BREADCRUMB_DEEP_PATH_SEGMENTS) return BREADCRUMB_TAIL_DEEP
-  return BREADCRUMB_TAIL_DEFAULT
+function breadcrumbSuffixLenAfterCollapse(total: number): number {
+  if (total <= BREADCRUMB_MAX_VISIBLE_SEGMENTS) return total
+  return Math.min(BREADCRUMB_MAX_VISIBLE_SEGMENTS, total - 1)
 }
 
 /** 标记为省略占位项（模板中渲染为不可点击的 span） */
@@ -630,19 +625,19 @@ const breadcrumbItems = computed((): MenuItem[] => {
     }
   }
 
-  const tailN = breadcrumbTailSegmentCount(parts.length)
-  if (tailN >= parts.length) {
+  const suffixLen = breadcrumbSuffixLenAfterCollapse(parts.length)
+  if (suffixLen >= parts.length) {
     return parts.map((_, i) => mkItem(i + 1))
   }
 
+  const hiddenPrefix = parts.length - suffixLen
   const items: MenuItem[] = [
     {
       label: '...',
       ellipsis: true,
     } as MenuItem & { ellipsis: boolean },
   ]
-  const start = parts.length - tailN
-  for (let i = start; i < parts.length; i++) {
+  for (let i = hiddenPrefix; i < parts.length; i++) {
     items.push(mkItem(i + 1))
   }
   return items
