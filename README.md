@@ -12,7 +12,7 @@
 
 - Rust + Axum（HTTP 服务）
 - Tauri（管理端 GUI）
-- HTML + CSS + JavaScript（Web 界面）
+- Vue 3 + Vite + TypeScript + PrimeVue（共享页与管理端界面，构建产物由对应 crate 消费）
 
 ## 快速开始
 
@@ -41,8 +41,7 @@ cargo run -p sharing-server
 Sharing/
 ├── crates/
 │   ├── sharing-core/      # 核心逻辑
-│   ├── sharing-server/    # HTTP 服务
-│   └── sharing-manager/   # Tauri 管理端
-├── web/                   # 共享页面静态资源
+│   ├── sharing-server/    # HTTP 服务（内含 ui：共享页前端源码）
+│   └── sharing-manager/   # Tauri 管理端（内含 ui：管理界面前端源码）
 └── assets/                # 图标等
 ```

@@ -7,7 +7,7 @@
     "beforeBuildCommand": "",
     "beforeDevCommand": "",
     "devUrl": null,
-    "frontendDist": "../ui"
+    "frontendDist": "../ui-old"
   },
   "app": {
     "withGlobalTauri": true,
