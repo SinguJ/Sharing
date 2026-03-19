@@ -21,6 +21,11 @@ import Tab from 'primevue/tab'
 import TabPanels from 'primevue/tabpanels'
 import TabPanel from 'primevue/tabpanel'
 import TreeTable from 'primevue/treetable'
+import Toast from 'primevue/toast'
+import DatePicker from 'primevue/datepicker'
+import ConfirmDialog from 'primevue/confirmdialog'
+import { useToast } from 'primevue/usetoast'
+import { useConfirm } from 'primevue/useconfirm'
 
 import { useManagerStore, defaultPerms } from '@/composables/useManagerStore'
 import {
@@ -37,6 +42,9 @@ import {
 import type { DirPermissions, TreeNode } from '@/types/config'
 import TreeTableRow from '@/components/TreeTableRow.vue'
 import MainVfsPermissionIcons from '@/components/MainVfsPermissionIcons.vue'
+
+const toast = useToast()
+const confirm = useConfirm()
 
 const {
   virtualFileSystems,
@@ -74,7 +82,8 @@ const vdirConfigPath = ref('')
 const ncId = ref('')
 const ncName = ref('')
 const ncAccess = ref('')
-const ncExpires = ref('')
+/** 挂载节点有效期，DatePicker 使用 Date，vdir 无此字段故为 null */
+const ncExpires = ref<Date | null>(null)
 const ncRealPathDisplay = ref('')
 
 /** 权限弹窗 */
@@ -206,12 +215,17 @@ function addVfs(): void {
 }
 
 function removeVfs(vfsIndex: number): void {
-  if (!confirm('确定要删除此虚拟文件系统吗？')) return
-  virtualFileSystems.value.splice(vfsIndex, 1)
-  virtualFileSystems.value.forEach((vfs, i) => {
-    vfs.id = `v:${i}`
+  confirm.require({
+    message: '确定要删除此虚拟文件系统吗？',
+    header: '确认删除',
+    accept: () => {
+      virtualFileSystems.value.splice(vfsIndex, 1)
+      virtualFileSystems.value.forEach((vfs, i) => {
+        vfs.id = `v:${i}`
+      })
+      void saveConfigSilent()
+    },
   })
-  void saveConfigSilent()
 }
 
 function openVirtualDirModal(vfsIndex: number, parentPath: string): void {
@@ -224,7 +238,7 @@ function openVirtualDirModal(vfsIndex: number, parentPath: string): void {
 function addVirtualDirWithId(): void {
   const rawName = vdirNewId.value.trim()
   if (!rawName) {
-    alert('请输入目录 ID')
+    toast.add({ severity: 'warn', summary: '提示', detail: '请输入目录 ID' })
     return
   }
   const id = rawName.replace(/[/\\]/g, '_')
@@ -240,7 +254,7 @@ function addVirtualDirWithId(): void {
     return (parent || '') === pp
   })
   if (siblings.some((vd) => (vd.id || vd.path.split('/').pop()) === id)) {
-    alert('同级已存在相同 ID')
+    toast.add({ severity: 'warn', summary: '提示', detail: '同级已存在相同 ID' })
     return
   }
   vfs.virtual_dirs.push({ path, id, name: id, access_code: null })
@@ -258,23 +272,40 @@ async function addMount(vfsIndex: number, parentPath: string): Promise<void> {
     const virtualPath = parent ? parent + '/' + name : '/' + name
     const vfs = virtualFileSystems.value[vfsIndex]
     const overlap = checkMountOverlap(virtualPath, vfs.mounts, -1)
-    if (overlap && !confirm(`路径 "${virtualPath}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`)) {
+    if (overlap) {
+      confirm.require({
+        message: `路径 "${virtualPath}" 与 "${overlap.virtual_path}" 存在覆盖，是否继续？`,
+        header: '路径覆盖确认',
+        accept: () => doAddMount(vfsIndex, res, parent, name, virtualPath, vfs),
+      })
       return
     }
-    vfs.mounts.push({
-      virtual_path: virtualPath,
-      real_path: res.path,
-      real_is_file: !!res.is_file,
-      name: null,
-      enabled: true,
-      access_code: null,
-      expires_at: null,
-      permissions: defaultPerms(),
-    })
-    await saveConfigSilent()
+    await doAddMount(vfsIndex, res, parent, name, virtualPath, vfs)
   } catch (e) {
-    alert('选择失败: ' + String(e))
+    toast.add({ severity: 'error', summary: '选择失败', detail: String(e) })
   }
+}
+
+/** 挂载目标选择后实际执行添加（供 addMount 直接调用或 confirm 后调用） */
+async function doAddMount(
+  _vfsIndex: number,
+  res: { path: string; is_file: boolean },
+  _parent: string,
+  _name: string,
+  virtualPath: string,
+  vfs: (typeof virtualFileSystems.value)[0]
+): Promise<void> {
+  vfs.mounts.push({
+    virtual_path: virtualPath,
+    real_path: res.path,
+    real_is_file: !!res.is_file,
+    name: null,
+    enabled: true,
+    access_code: null,
+    expires_at: null,
+    permissions: defaultPerms(),
+  })
+  await saveConfigSilent()
 }
 
 function openNodeConfigModal(vfsIndex: number, mountIndex: number): void {
@@ -291,7 +322,7 @@ function openNodeConfigModal(vfsIndex: number, mountIndex: number): void {
   ncId.value = idSeg
   ncName.value = mount.name || ''
   ncAccess.value = mount.access_code || ''
-  ncExpires.value = mount.expires_at ? mount.expires_at.slice(0, 16) : ''
+  ncExpires.value = mount.expires_at ? new Date(mount.expires_at) : null
   ncRealPathDisplay.value = mount.real_path || ''
   nodeConfigVisible.value = true
 }
@@ -312,7 +343,7 @@ function openVirtualDirConfigModal(vfsIndex: number, path: string): void {
   ncId.value = vdir.id || id
   ncName.value = vdir.name || id
   ncAccess.value = vdir.access_code || ''
-  ncExpires.value = ''
+  ncExpires.value = null
   ncRealPathDisplay.value = ''
   nodeConfigVisible.value = true
 }
@@ -330,7 +361,7 @@ async function browseMountRealPath(): Promise<void> {
     ncRealPathDisplay.value = res.path
     await saveConfigSilent()
   } catch (e) {
-    alert('选择失败: ' + String(e))
+    toast.add({ severity: 'error', summary: '选择失败', detail: String(e) })
   }
 }
 
@@ -359,8 +390,7 @@ async function saveNodeConfig(): Promise<void> {
   mount.virtual_path = newPath
   mount.name = nameVal || null
   mount.access_code = ncAccess.value.trim() || null
-  const expVal = ncExpires.value.trim()
-  mount.expires_at = expVal ? expVal + ':00Z' : null
+  mount.expires_at = ncExpires.value ? ncExpires.value.toISOString().slice(0, 19) + 'Z' : null
 
   nodeConfigVisible.value = false
   await saveConfigSilent()
@@ -392,7 +422,7 @@ async function saveVirtualDirConfig(): Promise<void> {
       return (parentPath === '/' ? '' : parentPath.replace(/\/$/, '')) === pp
     })
     if (siblings.some((vd) => (vd.id || vd.path.split('/').pop()) === id)) {
-      alert('同级已存在相同 ID')
+      toast.add({ severity: 'warn', summary: '验证失败', detail: '同级已存在相同 ID' })
       return
     }
     const oldPrefix = pathKey === '/' ? '/' : pathKey + '/'
@@ -527,9 +557,9 @@ function clearExpiredMounts(): void {
   const removed = before - vfs.mounts.length
   if (removed > 0) {
     void saveConfigSilent()
-    alert(`已移除 ${removed} 个到期挂载点`)
+    toast.add({ severity: 'success', summary: '已移除', detail: `已移除 ${removed} 个到期挂载点` })
   } else {
-    alert('无到期挂载点')
+    toast.add({ severity: 'info', summary: '无到期挂载点', detail: '' })
   }
 }
 
@@ -556,16 +586,25 @@ async function removeTreeNode(path: string): Promise<void> {
   const total = toRemoveMounts.length + toRemoveVdirs.length
   if (total === 0) return
   const msg = total === 1 ? '确定删除此项？' : `确定删除此节点及其下 ${total} 项？`
-  if (!confirm(msg)) return
-  toRemoveMounts.forEach(({ i }) => vfs.mounts.splice(i, 1))
-  vfs.virtual_dirs = (vfs.virtual_dirs || []).filter((vd) => {
-    const p = normalizePath(vd.path).replace(/\/$/, '') || '/'
-    return p !== path && !p.startsWith(pathPrefix)
+  confirm.require({
+    header: '确认删除',
+    message: msg,
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: '删除',
+    rejectLabel: '取消',
+    acceptClass: 'p-button-danger',
+    accept: async () => {
+      toRemoveMounts.forEach(({ i }) => vfs.mounts.splice(i, 1))
+      vfs.virtual_dirs = (vfs.virtual_dirs || []).filter((vd) => {
+        const p = normalizePath(vd.path).replace(/\/$/, '') || '/'
+        return p !== path && !p.startsWith(pathPrefix)
+      })
+      if (!vfs.virtual_dirs.some((vd) => vd.path === '/')) {
+        vfs.virtual_dirs.unshift({ path: '/', id: '', name: '/', access_code: null })
+      }
+      await saveConfigSilent()
+    },
   })
-  if (!vfs.virtual_dirs.some((vd) => vd.path === '/')) {
-    vfs.virtual_dirs.unshift({ path: '/', id: '', name: '/', access_code: null })
-  }
-  await saveConfigSilent()
 }
 
 /**
@@ -579,14 +618,14 @@ async function onServiceToggle(next: boolean): Promise<void> {
   try {
     if (next) {
       const addr = await invoke<string>('start_server')
-      alert('服务已启动: ' + addr)
+      toast.add({ severity: 'success', summary: '服务已启动', detail: addr })
     } else {
       await invoke('stop_server')
-      alert('已发送停止命令')
+      toast.add({ severity: 'info', summary: '已发送停止命令', detail: '' })
     }
     await refreshStatus()
   } catch (e) {
-    alert('操作失败: ' + String(e))
+    toast.add({ severity: 'error', summary: '操作失败', detail: String(e) })
   } finally {
     serviceActionBusy.value = false
   }
@@ -594,35 +633,35 @@ async function onServiceToggle(next: boolean): Promise<void> {
 
 async function copyShareUrl(): Promise<void> {
   if (!shareUrl.value) {
-    alert('暂无分享链接')
+    toast.add({ severity: 'warn', summary: '暂无分享链接', detail: '' })
     return
   }
   try {
     await navigator.clipboard.writeText(shareUrl.value)
-    alert('已复制到剪贴板')
+    toast.add({ severity: 'success', summary: '已复制到剪贴板', detail: '' })
   } catch (e) {
-    alert('复制失败: ' + String(e))
+    toast.add({ severity: 'error', summary: '复制失败', detail: String(e) })
   }
 }
 
 async function openShareUrl(): Promise<void> {
   if (!shareUrl.value) {
-    alert('暂无分享链接')
+    toast.add({ severity: 'warn', summary: '暂无分享链接', detail: '' })
     return
   }
   try {
     await open(shareUrl.value)
   } catch (e) {
-    alert('打开失败: ' + String(e))
+    toast.add({ severity: 'error', summary: '打开失败', detail: String(e) })
   }
 }
 
 async function clearZipCache(): Promise<void> {
   try {
     await invoke('clear_zip_cache')
-    alert('缓存已清除')
+    toast.add({ severity: 'success', summary: '缓存已清除', detail: '' })
   } catch (e) {
-    alert('清除失败: ' + String(e))
+    toast.add({ severity: 'error', summary: '清除失败', detail: String(e) })
   }
 }
 
@@ -706,12 +745,14 @@ function onVfsRowDblClick(e: { index: number }): void {
 }
 
 function onPermsStub(): void {
-  window.alert('该节点尚未挂载，无可配置文件系统权限')
+  toast.add({ severity: 'info', summary: '该节点尚未挂载', detail: '无可配置文件系统权限' })
 }
 </script>
 
 <template>
   <div class="manager-container">
+    <Toast />
+    <ConfirmDialog />
     <!-- 主界面 -->
     <div v-show="currentView === 'main'">
       <header class="manager-header">
@@ -1125,7 +1166,7 @@ function onPermsStub(): void {
         </div>
         <div v-if="nodeConfigMode === 'mount'">
           <label class="block mb-1">有效时间</label>
-          <input v-model="ncExpires" type="datetime-local" class="w-full p-inputtext p-component" />
+          <DatePicker v-model="ncExpires" show-time hour-format="24" class="w-full" />
         </div>
         <div v-if="nodeConfigMode === 'mount'" class="flex align-items-center gap-2">
           <span class="text-sm">真实路径: {{ ncRealPathDisplay }}</span>
