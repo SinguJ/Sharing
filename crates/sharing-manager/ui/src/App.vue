@@ -1722,7 +1722,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
           <Button
             icon="pi pi-folder-open"
             v-tooltip.top="'重新选择磁盘路径'"
-            class="vfs-detail-compact-btn vfs-detail-wide-action-btn"
+            class="vfs-detail-compact-btn vfs-detail-wide-action-btn vfs-inputgroup-action-btn"
             title="重新选择"
             aria-label="重新选择映射路径"
             @click="browseMountRealPath"

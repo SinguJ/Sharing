@@ -466,6 +466,13 @@ body {
   width: auto;
   min-width: auto;
   padding: 0.25rem 0.6rem;
+  min-height: 2.5rem;
+}
+
+/* InputGroup 里的「重新选择磁盘路径」按钮需要与输入框等高 */
+.vfs-inputgroup-action-btn.p-button {
+  align-self: stretch;
+  height: auto;
 }
 
 .vfs-detail-tree-card :deep(.p-card-body) {
@@ -624,12 +631,9 @@ body {
   gap: 0.75rem;
 }
 
-.vfs-confirm-dialog :deep(.p-confirmdialog) {
-  width: min(24rem, 92vw);
-}
-
-.vfs-confirm-dialog :deep(.p-dialog) {
-  width: min(24rem, 92vw);
+.vfs-confirm-dialog :deep(.p-confirmdialog.p-dialog) {
+  width: min(24rem, 92vw) !important;
+  max-width: 92vw;
 }
 
 .manager-dialog :deep(.p-dialog-content) {
