@@ -220,14 +220,9 @@
         <Column field="name" header="名称">
           <template #body="{ data }">
             <div class="file-cell-main">
+              <!-- 「..」与普通目录同为 is_dir，统一用文件夹图标与 share-row-dir 行样式 -->
               <i
-                :class="
-                  isParentEntry(data)
-                    ? 'pi pi-arrow-circle-up'
-                    : data.is_dir
-                      ? 'pi pi-folder'
-                      : 'pi pi-file'
-                "
+                :class="data.is_dir ? 'pi pi-folder' : 'pi pi-file'"
                 aria-hidden="true"
               />
               <span class="name">{{ data.name }}</span>
@@ -560,9 +555,8 @@ function formatSize(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
 }
 
-/** 目录行 / 文件行 / 上一级占位行 的样式与光标（双击打开，故目录行仍用手型提示可交互） */
+/** 目录行与文件行样式；「..」占位行 is_dir 为 true，与普通文件夹共用 share-row-dir */
 function fileRowClass(data: DirEntry) {
-  if (isParentEntry(data)) return 'share-row-parent'
   return data.is_dir ? 'share-row-dir' : 'share-row-file'
 }
 
@@ -1296,12 +1290,6 @@ onMounted(async () => {
     box-shadow 0.15s ease;
 }
 
-:deep(.share-file-table .p-datatable-tbody > tr.share-row-parent) {
-  cursor: pointer;
-  background: color-mix(in srgb, var(--p-surface-500) 8%, transparent);
-  font-weight: 600;
-}
-
 :deep(.share-file-table .p-datatable-tbody > tr.share-row-dir) {
   cursor: pointer;
   background: color-mix(in srgb, var(--p-primary-color) 6%, transparent);
@@ -1330,10 +1318,6 @@ onMounted(async () => {
 .file-cell-main > i {
   flex-shrink: 0;
   font-size: 1.15rem;
-}
-
-:deep(.share-row-parent .file-cell-main > .pi-arrow-circle-up) {
-  color: var(--p-primary-color);
 }
 
 :deep(.share-row-dir .file-cell-main > .pi-folder) {
