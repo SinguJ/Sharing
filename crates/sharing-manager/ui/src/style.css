@@ -453,9 +453,11 @@ body {
 }
 
 .vfs-detail-compact-btn.p-button {
-  padding: 0.25rem 0.5rem;
-  font-size: 0.875rem;
+  width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
   min-height: 2rem;
+  padding: 0;
   border-radius: var(--p-content-border-radius);
 }
 
@@ -466,9 +468,9 @@ body {
 .vfs-detail-treetable {
   font-size: 0.875rem;
   line-height: 1.45;
-  border: 1px solid var(--p-content-border-color);
-  border-radius: var(--p-content-border-radius);
-  overflow: hidden;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
 }
 
 .vfs-detail-treetable :deep(.p-treetable-table) {
@@ -482,18 +484,23 @@ body {
 .vfs-detail-treetable :deep(.p-treetable-tbody > tr > td) {
   padding: 0.3rem 0.45rem;
   vertical-align: middle;
+  border-bottom: 1px solid var(--p-content-border-color);
+}
+
+.vfs-detail-treetable :deep(.p-treetable-tbody > tr:hover > td) {
+  background: var(--p-content-hover-background);
 }
 
 .vfs-detail-col-name {
-  width: 40%;
+  width: 34%;
 }
 
 .vfs-detail-col-map {
-  width: 40%;
+  width: 36%;
 }
 
 .vfs-detail-col-actions {
-  width: 20%;
+  width: 30%;
 }
 
 .vfs-detail-name-cell {
@@ -535,6 +542,7 @@ body {
 
 .vfs-detail-treetable :deep(tr.vfs-detail-row--selected > td) {
   box-shadow: inset 0 0 0 2px var(--p-primary-color, #3b82f6);
+  background: color-mix(in srgb, var(--p-primary-color, #3b82f6) 10%, transparent);
 }
 
 .vfs-detail-treetable :deep(tr.vfs-detail-row--expired) {
@@ -592,8 +600,18 @@ body {
   gap: 1rem;
 }
 
+.vfs-perms-inline-v {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
 .vfs-confirm-dialog :deep(.p-confirmdialog) {
   width: min(36rem, 94vw);
+}
+
+.manager-dialog :deep(.p-dialog-content) {
+  padding-top: 1.15rem;
 }
 
 @media (max-width: 720px) {

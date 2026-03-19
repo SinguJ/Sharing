@@ -2,7 +2,7 @@
 /**
  * Sharing 管理端根组件：主界面、设置、VFS 详情与各类弹窗（行为对齐原 ui-old）
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-shell'
 import Button from 'primevue/button'
@@ -44,7 +44,6 @@ import { buildVfsDetailTreeTableRoots, type VfsDetailTreeRowData } from '@/lib/d
 import {
   EXTENSION_CATEGORY_TREE,
   extListToTreeKeys,
-  mergeExtLists,
   partitionExtsForTree,
   treeKeysToExtList,
   type ExtTreeSelectionKeys,
@@ -132,9 +131,6 @@ const permsForm = ref<DirPermissions>(defaultPerms())
 const uploadWhitelistTreeKeys = ref<ExtTreeSelectionKeys>({})
 const downloadWhitelistTreeKeys = ref<ExtTreeSelectionKeys>({})
 const previewExtTreeKeys = ref<ExtTreeSelectionKeys>({})
-const permUploadCustomStr = ref('')
-const permDownloadCustomStr = ref('')
-const permPreviewCustomStr = ref('')
 
 /** 新建虚拟目录 */
 const vdirModalVisible = ref(false)
@@ -151,12 +147,6 @@ const treeForDetail = computed<TreeNode | null>(() => {
   const tree = mountsToTree(vfs.mounts || [], vfs.virtual_dirs || [])
   sortTreeChildren(tree)
   return tree
-})
-
-const vfsDetailTitle = computed(() => {
-  if (currentEditingVfsIndex.value < 0) return ''
-  const vfs = virtualFileSystems.value[currentEditingVfsIndex.value]
-  return vfs?.id || `v:${currentEditingVfsIndex.value}`
 })
 
 const vfsDetailNameModel = ref('')
@@ -335,6 +325,11 @@ function openVirtualDirModal(vfsIndex: number, parentPath: string): void {
   vdirNewName.value = ''
   vdirNewAccess.value = ''
   vdirModalVisible.value = true
+}
+
+async function onVdirDialogShow(): Promise<void> {
+  await nextTick()
+  ;(document.getElementById('vdir-new-path-name') as HTMLInputElement | null)?.focus()
 }
 
 function validatePathNameForInput(input: string): string | null {
@@ -522,6 +517,11 @@ function openVirtualDirConfigModal(vfsIndex: number, path: string): void {
   nodeConfigVisible.value = true
 }
 
+async function onNodeConfigDialogShow(): Promise<void> {
+  await nextTick()
+  ;(document.getElementById('nc-path-name') as HTMLInputElement | null)?.focus()
+}
+
 async function browseMountRealPath(): Promise<void> {
   const vi = nodeConfigVfsIndex.value
   if (vi < 0) return
@@ -689,17 +689,22 @@ function openPermsModal(vfsIndex: number, mountIndex: number): void {
 
   const up = partitionExtsForTree(p.upload_allowed_ext)
   uploadWhitelistTreeKeys.value = extListToTreeKeys(up.presetInTree)
-  permUploadCustomStr.value = up.customStr
 
   const down = partitionExtsForTree(p.download_allowed_ext)
   downloadWhitelistTreeKeys.value = extListToTreeKeys(down.presetInTree)
-  permDownloadCustomStr.value = down.customStr
 
   const prev = partitionExtsForTree(p.preview_extensions)
   previewExtTreeKeys.value = extListToTreeKeys(prev.presetInTree)
-  permPreviewCustomStr.value = prev.customStr
 
   permsVisible.value = true
+}
+
+async function onPermsDialogShow(): Promise<void> {
+  await nextTick()
+  const first = document.querySelector(
+    '.manager-dialog .p-dialog-content input[type="checkbox"]',
+  ) as HTMLInputElement | null
+  first?.focus()
 }
 
 async function savePermsFromModal(): Promise<void> {
@@ -711,12 +716,9 @@ async function savePermsFromModal(): Promise<void> {
   const f = permsForm.value
   const isFile = !!mount.real_is_file
 
-  const uploadMerged = mergeExtLists(treeKeysToExtList(uploadWhitelistTreeKeys.value), permUploadCustomStr.value)
-  const downloadMerged = mergeExtLists(
-    treeKeysToExtList(downloadWhitelistTreeKeys.value),
-    permDownloadCustomStr.value,
-  )
-  const previewMerged = mergeExtLists(treeKeysToExtList(previewExtTreeKeys.value), permPreviewCustomStr.value)
+  const uploadMerged = treeKeysToExtList(uploadWhitelistTreeKeys.value)
+  const downloadMerged = treeKeysToExtList(downloadWhitelistTreeKeys.value)
+  const previewMerged = treeKeysToExtList(previewExtTreeKeys.value)
 
   if (isFile) {
     mount.permissions = {
@@ -748,13 +750,13 @@ async function savePermsFromModal(): Promise<void> {
       rename: f.rename,
       move: f.move,
       upload_max_file_mb: f.upload_max_file_mb,
-      upload_allowed_ext: uploadMerged,
+      upload_allowed_ext: uploadMerged.length ? uploadMerged : null,
       upload_denied_ext: null,
-      download_allowed_ext: downloadMerged,
+      download_allowed_ext: downloadMerged.length ? downloadMerged : null,
       download_denied_ext: null,
       dir_download_max_files: f.dir_download_max_files,
       dir_download_max_size_mb: f.dir_download_max_size_mb,
-      preview_extensions: previewMerged,
+      preview_extensions: previewMerged.length ? previewMerged : null,
     }
   }
   permsVisible.value = false
@@ -1183,7 +1185,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
               <span class="flex align-items-center gap-2">
                 <!-- 标签头图标：表示独立共享根实例 -->
                 <i class="pi pi-database" aria-hidden="true" />
-                <span>{{ v.name || v.id }}</span>
+                <span>{{ v.name || '未命名' }}</span>
               </span>
             </Tab>
           </TabList>
@@ -1367,7 +1369,6 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                 :row-class="() => 'settings-vfs-datatable__row'"
                 @row-dblclick="onVfsRowDblClick"
               >
-                <Column field="id" header="ID" />
                 <Column field="name" header="名称" />
                 <Column header="映射数">
                   <template #body="{ data }">
@@ -1434,7 +1435,6 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
             />
             <div class="vfs-detail-header-main">
               <div class="vfs-detail-name-inline">
-                <Tag :value="vfsDetailTitle" severity="secondary" class="vfs-detail-id-tag font-mono text-sm shrink-0" />
                 <span v-if="!vfsDetailNameEditing" class="vfs-detail-name-text">{{ vfsDetailNameModel || '未命名' }}</span>
                 <InputText
                   v-else
@@ -1533,7 +1533,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
               </Column>
               <Column class="vfs-detail-col-actions text-right">
                 <template #body="{ node }">
-                  <span class="vfs-detail-actions flex justify-content-end flex-wrap gap-1" @click.stop>
+                  <span class="vfs-detail-actions flex justify-content-end" @click.stop>
                     <template
                       v-if="
                         node.data?.domainType === 'root' ||
@@ -1575,7 +1575,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                       @click="openPermsModal(currentEditingVfsIndex, node.data.mountIndex)"
                     >
                       <template #icon>
-                        <ManagerPermSvg name="perm-shield" class="tree-table-perm-btn-icon" />
+                        <i class="pi pi-shield" aria-hidden="true" />
                       </template>
                     </Button>
                     <Button
@@ -1618,7 +1618,14 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
     </div>
 
     <!-- 创建虚拟目录 -->
-    <Dialog v-model:visible="vdirModalVisible" header="创建虚拟目录" modal style="width: min(30rem, 96vw)">
+    <Dialog
+      v-model:visible="vdirModalVisible"
+      header="创建虚拟目录"
+      modal
+      class="manager-dialog"
+      style="width: min(38rem, 96vw)"
+      @show="onVdirDialogShow"
+    >
       <div class="vfs-node-config-grid">
       <InputGroup class="w-full">
         <InputGroupAddon><i class="pi pi-folder" aria-hidden="true" /></InputGroupAddon>
@@ -1658,14 +1665,20 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
       v-model:visible="nodeConfigVisible"
       :header="nodeConfigHeaderText"
       modal
+      class="manager-dialog"
       style="width: min(50rem, 96vw)"
+      @show="onNodeConfigDialogShow"
       @hide="closeNodeConfig"
     >
       <div class="vfs-node-config-grid">
         <InputGroup class="vfs-node-config-grid__cell">
           <InputGroupAddon><i class="pi pi-sitemap" aria-hidden="true" /></InputGroupAddon>
           <FloatLabel variant="on">
-            <InputText id="nc-path-name" v-model="ncId" class="w-full" />
+            <InputText
+              id="nc-path-name"
+              v-model="ncId"
+              class="w-full"
+            />
             <label for="nc-path-name">路径名</label>
           </FloatLabel>
         </InputGroup>
@@ -1723,13 +1736,24 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
     </Dialog>
 
     <!-- 权限：白名单 + TreeSelect；文件映射仅基本权限（无目录下载） -->
-    <Dialog v-model:visible="permsVisible" header="权限配置" modal style="width: min(60rem, 98vw)">
+    <Dialog
+      v-model:visible="permsVisible"
+      header="权限配置"
+      modal
+      class="manager-dialog"
+      style="width: min(50rem, 96vw)"
+      @show="onPermsDialogShow"
+    >
       <div class="vfs-perms-form text-sm">
         <div class="vfs-perms-section">
           <div class="vfs-perms-section-title">基本权限</div>
           <div class="flex flex-row flex-wrap gap-4">
             <label class="flex align-items-center gap-2">
-              <Checkbox v-model="permsForm.download" binary /> 文件下载
+              <Checkbox
+                v-model="permsForm.download"
+                binary
+              />
+              文件下载
             </label>
             <label v-if="!permsEditIsFile" class="flex align-items-center gap-2">
               <Checkbox v-model="permsForm.dir_download" binary /> 目录下载
@@ -1793,13 +1817,6 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
               />
               <label for="perm-upload-ext-tree">预置扩展名</label>
             </FloatLabel>
-            <InputGroup class="w-full">
-              <InputGroupAddon><i class="pi pi-pencil" aria-hidden="true" /></InputGroupAddon>
-              <FloatLabel variant="on">
-                <InputText id="perm-upload-custom" v-model="permUploadCustomStr" class="w-full" />
-                <label for="perm-upload-custom">自定义扩展名（逗号分隔）</label>
-              </FloatLabel>
-            </InputGroup>
           </div>
 
           <div class="vfs-perms-section">
@@ -1818,19 +1835,12 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
               />
               <label for="perm-download-ext-tree">预置扩展名</label>
             </FloatLabel>
-            <InputGroup class="w-full">
-              <InputGroupAddon><i class="pi pi-pencil" aria-hidden="true" /></InputGroupAddon>
-              <FloatLabel variant="on">
-                <InputText id="perm-download-custom" v-model="permDownloadCustomStr" class="w-full" />
-                <label for="perm-download-custom">自定义扩展名（逗号分隔）</label>
-              </FloatLabel>
-            </InputGroup>
           </div>
 
-          <div class="vfs-perms-section vfs-perms-section--span2">
+          <div class="vfs-perms-section">
             <div class="vfs-perms-section-title">目录下载限制</div>
-            <div class="vfs-perms-inline-2">
-              <InputGroup class="flex-1">
+            <div class="vfs-perms-inline-v">
+              <InputGroup class="w-full">
                 <InputGroupAddon><i class="pi pi-file" aria-hidden="true" /></InputGroupAddon>
                 <FloatLabel variant="on">
                   <InputNumber
@@ -1845,7 +1855,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                 </FloatLabel>
                 <InputGroupAddon>个</InputGroupAddon>
               </InputGroup>
-              <InputGroup class="flex-1">
+              <InputGroup class="w-full">
                 <InputGroupAddon><i class="pi pi-database" aria-hidden="true" /></InputGroupAddon>
                 <FloatLabel variant="on">
                   <InputNumber
@@ -1862,31 +1872,23 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
               </InputGroup>
             </div>
           </div>
-        </div>
-
-        <div v-if="!permsEditIsFile" class="vfs-perms-section">
-          <div class="vfs-perms-section-title">预览扩展名</div>
-          <FloatLabel variant="on" class="w-full block mb-2">
-            <TreeSelect
-              input-id="perm-preview-ext-tree"
-              v-model="previewExtTreeKeys"
-              :options="EXTENSION_CATEGORY_TREE"
-              selection-mode="checkbox"
-              filter
-              filter-mode="lenient"
-              display="chip"
-              class="w-full"
-              :pt="{ root: { class: 'w-full' } }"
-            />
-            <label for="perm-preview-ext-tree">预置扩展名</label>
-          </FloatLabel>
-          <InputGroup class="w-full">
-            <InputGroupAddon><i class="pi pi-pencil" aria-hidden="true" /></InputGroupAddon>
-            <FloatLabel variant="on">
-              <InputText id="perm-preview-custom" v-model="permPreviewCustomStr" class="w-full" />
-              <label for="perm-preview-custom">自定义扩展名（逗号分隔）</label>
+          <div class="vfs-perms-section">
+            <div class="vfs-perms-section-title">预览扩展名</div>
+            <FloatLabel variant="on" class="w-full block mb-2">
+              <TreeSelect
+                input-id="perm-preview-ext-tree"
+                v-model="previewExtTreeKeys"
+                :options="EXTENSION_CATEGORY_TREE"
+                selection-mode="checkbox"
+                filter
+                filter-mode="lenient"
+                display="chip"
+                class="w-full"
+                :pt="{ root: { class: 'w-full' } }"
+              />
+              <label for="perm-preview-ext-tree">预置扩展名</label>
             </FloatLabel>
-          </InputGroup>
+          </div>
         </div>
       </div>
       <template #footer>
