@@ -7,8 +7,6 @@ import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-shell'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
-import Panel from 'primevue/panel'
-import ToggleButton from 'primevue/togglebutton'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -83,7 +81,8 @@ const settingsPanel = ref<SettingsPanelId>('service')
 const settingsProbeLanIp = ref<string | null>(null)
 const statusText = ref('检测中...')
 const statusRunning = ref(false)
-const localIp = ref('-')
+/** 配置中的监听 host:port，与运行状态无关，供主界面「监听地址」展示 */
+const listenAddress = ref('-')
 const serverAddr = ref('-')
 const shareUrl = ref('')
 /** 启停切换进行中，防止连点与 Toggle 与后端状态短暂不一致 */
@@ -172,12 +171,14 @@ function showView(v: ViewId): void {
 async function refreshStatus(): Promise<void> {
   try {
     const [status, ip] = await Promise.all([
-      invoke<{ running: boolean; address: string }>('get_server_status'),
+      invoke<{ running: boolean; address: string; host: string; port: number }>(
+        'get_server_status',
+      ),
       invoke<string>('get_local_ip').catch(() => null),
     ])
     statusRunning.value = status.running
     statusText.value = status.running ? '运行中' : '已停止'
-    localIp.value = ip || '-'
+    listenAddress.value = `${status.host}:${status.port}`
     serverAddr.value = status.running ? status.address : '-'
     if (status.running && ip) {
       const addr = status.address || ''
@@ -187,9 +188,22 @@ async function refreshStatus(): Promise<void> {
     }
   } catch (e) {
     statusText.value = '错误: ' + String(e)
-    localIp.value = '-'
+    listenAddress.value = '-'
     serverAddr.value = '-'
     shareUrl.value = ''
+  }
+}
+
+/**
+ * 停止服务后优雅关闭异步完成，`SERVER_RUNNING` 可能短暂仍为 true，轮询刷新避免按钮状态错位。
+ */
+async function pollUntilServerStopped(maxWaitMs = 8000): Promise<void> {
+  const step = 80
+  const deadline = Date.now() + maxWaitMs
+  while (Date.now() < deadline) {
+    await refreshStatus()
+    if (!statusRunning.value) return
+    await new Promise((r) => setTimeout(r, step))
   }
 }
 
@@ -832,23 +846,29 @@ async function removeTreeNode(path: string): Promise<void> {
   })
 }
 
-/**
- * 服务开关：由 ToggleButton 触发，完成后 refreshStatus 与 statusRunning 对齐。
- * 运行中（true）表示用户希望保持运行；切换为 false 时停止服务。
- */
-async function onServiceToggle(next: boolean): Promise<void> {
-  if (serviceActionBusy.value) return
-  if (next === statusRunning.value) return
+/** 启动 HTTP 服务（运行中则直接忽略，避免重复请求） */
+async function startService(): Promise<void> {
+  if (serviceActionBusy.value || statusRunning.value) return
   serviceActionBusy.value = true
   try {
-    if (next) {
-      const addr = await invoke<string>('start_server')
-      toast.add({ severity: 'success', summary: '服务已启动', detail: addr })
-    } else {
-      await invoke('stop_server')
-      toast.add({ severity: 'info', summary: '已发送停止命令', detail: '' })
-    }
+    const addr = await invoke<string>('start_server')
+    toast.add({ severity: 'success', summary: '服务已启动', detail: addr })
     await refreshStatus()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: '操作失败', detail: String(e) })
+  } finally {
+    serviceActionBusy.value = false
+  }
+}
+
+/** 触发优雅关闭并轮询直到状态回落，保证端口释放后可再次启动 */
+async function stopService(): Promise<void> {
+  if (serviceActionBusy.value || !statusRunning.value) return
+  serviceActionBusy.value = true
+  try {
+    await invoke('stop_server')
+    toast.add({ severity: 'info', summary: '正在停止服务', detail: '' })
+    await pollUntilServerStopped()
   } catch (e) {
     toast.add({ severity: 'error', summary: '操作失败', detail: String(e) })
   } finally {
@@ -1065,9 +1085,9 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
   <div class="manager-container">
     <Toast />
     <ConfirmDialog class="vfs-confirm-dialog" />
-    <!-- 主界面 -->
-    <div v-show="currentView === 'main'">
-      <Toolbar class="manager-header">
+    <!-- 主界面：顶栏 + 服务状态 + VFS 三块同一视觉容器，无中间大块留白 -->
+    <div v-show="currentView === 'main'" class="manager-main-unified manager-panel">
+      <Toolbar class="manager-header manager-main-unified__toolbar">
         <template #start>
           <div>
             <h1 style="margin: 0">Sharing 管理</h1>
@@ -1079,7 +1099,8 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
         </template>
       </Toolbar>
 
-      <Panel header="服务状态" class="mb-3 manager-panel service-status-panel">
+      <div class="manager-main-unified__section service-status-panel">
+        <h2 class="manager-main-unified__section-title">服务状态</h2>
         <div class="service-status-shell">
           <div class="service-status-top">
             <div class="service-status-top__intro">
@@ -1087,19 +1108,27 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                 :severity="statusRunning ? 'success' : 'secondary'"
                 :value="statusText"
               />
-              <p class="service-status-top__hint">本机与局域网访问信息</p>
             </div>
             <div class="service-status-toolbar">
-              <ToggleButton
-                :model-value="statusRunning"
-                class="manager-service-toggle"
-                :disabled="serviceActionBusy"
-                on-label="运行中"
-                off-label="已停止"
-                on-icon="pi pi-check"
-                off-icon="pi pi-power-off"
-                :aria-label="statusRunning ? '点击停止服务' : '点击启动服务'"
-                @update:model-value="onServiceToggle"
+              <Button
+                icon="pi pi-play"
+                label="启动服务"
+                outlined
+                severity="secondary"
+                class="manager-toolbar-secondary-btn"
+                :disabled="serviceActionBusy || statusRunning"
+                aria-label="启动服务"
+                @click="startService"
+              />
+              <Button
+                icon="pi pi-stop"
+                label="关闭服务"
+                outlined
+                severity="secondary"
+                class="manager-toolbar-secondary-btn"
+                :disabled="serviceActionBusy || !statusRunning"
+                aria-label="关闭服务"
+                @click="stopService"
               />
               <Button
                 icon="pi pi-refresh"
@@ -1126,15 +1155,19 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
 
           <div class="service-status-metrics">
             <div class="service-status-metric">
-              <span class="service-status-metric__label">本机 IP</span>
-              <span class="service-status-metric__value font-mono">{{ localIp }}</span>
+              <span class="service-status-metric__label">监听地址</span>
+              <span
+                class="service-status-metric__value service-status-metric__value--mono"
+                >{{ listenAddress }}</span
+              >
             </div>
             <div class="service-status-metric service-status-metric--grow">
               <span class="service-status-metric__label">访问地址</span>
               <div class="service-status-metric__row">
-                <span class="service-status-metric__value font-mono service-status-metric__addr">{{
-                  serverAddr
-                }}</span>
+                <span
+                  class="service-status-metric__value service-status-metric__value--mono service-status-metric__addr"
+                  >{{ serverAddr }}</span
+                >
                 <span class="service-status-metric__actions">
                   <Button
                     icon="pi pi-copy"
@@ -1168,10 +1201,11 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
             <code class="service-status-share__code">{{ shareUrl }}</code>
           </div>
         </div>
-      </Panel>
+      </div>
 
-      <Panel header="虚拟文件系统" class="manager-panel">
-        <p v-if="virtualFileSystems.length === 0" class="text-surface-500">
+      <div class="manager-main-unified__section manager-main-unified__section--vfs">
+        <h2 class="manager-main-unified__section-title">虚拟文件系统</h2>
+        <p v-if="virtualFileSystems.length === 0" class="text-surface-500 m-0">
           暂无虚拟文件系统，请前往设置中添加。
         </p>
         <Tabs v-else v-model:value="mainVfsTabStr" scrollable class="main-vfs-tabs w-full">
@@ -1224,7 +1258,9 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                           value="文件"
                           severity="warn"
                         />
-                        <span class="main-vfs-name-cell__text">{{ node.label }}</span>
+                        <span class="main-vfs-name-cell__text" :title="String(node.label ?? '')">{{
+                          node.label
+                        }}</span>
                         <i
                           v-if="node.data?.accessCode"
                           class="pi pi-lock main-vfs-lock"
@@ -1237,12 +1273,17 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                     <template #body="{ node }">
                       <span
                         v-if="node.data?.domainType === 'dir' || node.data?.domainType === 'file'"
-                        class="main-vfs-map-cell font-mono text-sm"
+                        class="main-vfs-map-cell"
+                        :title="node.data?.realPath || ''"
                         >{{ node.data.realPath || '—' }}</span
                       >
                     </template>
                   </Column>
-                  <Column header="权限" header-style="width: 11rem" body-style="width: 11rem">
+                  <Column
+                    header="权限"
+                    header-style="width: 20rem; min-width: 20rem"
+                    body-style="width: 20rem; min-width: 20rem"
+                  >
                     <template #body="{ node }">
                       <MainVfsPermissionIcons
                         v-if="node.data?.permissions"
@@ -1261,7 +1302,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
             </TabPanel>
           </TabPanels>
         </Tabs>
-      </Panel>
+      </div>
     </div>
 
     <!-- 设置 -->

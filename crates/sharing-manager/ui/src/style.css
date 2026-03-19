@@ -28,6 +28,39 @@ body {
   overflow: hidden;
 }
 
+/**
+ * 主界面三块合一：与 Prime Panel 一致的圆角与边框，内部用细分隔线区分区域。
+ */
+.manager-main-unified {
+  border: 1px solid var(--p-content-border-color);
+  border-radius: var(--p-content-border-radius);
+  background: var(--p-content-background);
+}
+
+.manager-main-unified__toolbar {
+  margin-bottom: 0;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--p-content-border-color);
+  border-radius: 0;
+  background: transparent;
+}
+
+.manager-main-unified__section {
+  padding: 0.75rem 1rem 1rem;
+}
+
+.manager-main-unified__section--vfs {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--p-content-border-color);
+}
+
+.manager-main-unified__section-title {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--p-text-color);
+}
+
 /* 服务状态：顶栏 + 指标卡 + 分享条，内嵌于 Panel（无额外凹陷阴影） */
 .service-status-shell {
   display: flex;
@@ -38,11 +71,9 @@ body {
 .service-status-top {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 0.75rem 1rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--p-content-border-color);
 }
 
 .service-status-top__intro {
@@ -50,12 +81,6 @@ body {
   flex-direction: column;
   gap: 0.35rem;
   min-width: 0;
-}
-
-.service-status-top__hint {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--p-text-muted-color);
 }
 
 .service-status-metrics {
@@ -97,11 +122,22 @@ body {
   word-break: break-word;
 }
 
+/* 监听 / 访问地址：等宽、略大字号，在指标块内垂直方向与标签形成稳定对齐 */
+.service-status-metric__value--mono {
+  font-family: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  font-size: 1.05rem;
+  line-height: 1.35;
+  min-height: 1.35em;
+  display: flex;
+  align-items: center;
+}
+
 .service-status-metric__row {
   display: flex;
   align-items: center;
   gap: 0.35rem;
   min-width: 0;
+  min-height: 2.5rem;
 }
 
 .service-status-metric__addr {
@@ -159,22 +195,9 @@ body {
   }
 }
 
-/* 与 ToggleButton 视觉档位对齐的次要操作（刷新 / 清除缓存） */
+/* 服务工具栏：启动/关闭/刷新/清缓存等 outlined 按钮统一高度 */
 .manager-toolbar-secondary-btn {
   min-height: 2.5rem;
-}
-
-/* 运行中 success；已停止时保持轮廓按钮感，与 secondary outlined 一排协调 */
-.manager-service-toggle[data-p-checked='true'] {
-  background: var(--p-green-500, #22c55e);
-  border-color: var(--p-green-500, #22c55e);
-  color: #fff;
-}
-
-.manager-service-toggle[data-p-checked='false'] {
-  background: transparent;
-  border-color: var(--p-red-400, #f87171);
-  color: var(--p-red-500, #ef4444);
 }
 
 .manager-header {
@@ -182,6 +205,11 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   margin-bottom: 1rem;
+}
+
+/* 嵌在一体化卡片内时由 .manager-main-unified__toolbar 覆盖 margin */
+.manager-main-unified .manager-header {
+  margin-bottom: 0;
 }
 
 /* 设置 / VFS 详情：顶栏返回与内容同一行，主按钮不抢标题空间 */
@@ -309,20 +337,31 @@ body {
   }
 }
 
-/* 主界面 VFS：Tabs + 内嵌 TreeTable（弱边框、紧凑行高，无额外凹陷阴影） */
+/* 主界面 VFS：Tabs 与 TreeTable 视觉无缝（无表格外框、无 Tab 与表格间空隙） */
 .main-vfs-tabs {
   max-width: 100%;
 }
 
+.main-vfs-tabs :deep(.p-tablist) {
+  margin-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
 .main-vfs-tabpanels {
-  padding-top: 0.5rem;
+  padding: 0;
+  margin: 0;
+}
+
+.main-vfs-tabs :deep(.p-tabpanel) {
+  padding: 0;
 }
 
 .main-vfs-treetable {
   font-size: 0.875rem;
   line-height: 1.45;
-  border: 1px solid var(--p-content-border-color);
-  border-radius: var(--p-content-border-radius);
+  border: none;
+  border-radius: 0;
   overflow: hidden;
 }
 
@@ -349,15 +388,28 @@ body {
 }
 
 .main-vfs-name-cell {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.25rem;
   min-width: 0;
+  max-width: 100%;
+}
+
+/* 类型标签与锁图标不参与收缩，省略号仅作用在名称文本上 */
+.main-vfs-name-cell :deep(.p-tag),
+.main-vfs-name-cell .main-vfs-lock {
+  flex-shrink: 0;
 }
 
 .main-vfs-name-cell__text {
-  word-break: break-word;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  font-size: 0.875rem;
 }
 
 .main-vfs-name-cell--expired {
@@ -370,17 +422,36 @@ body {
 }
 
 .main-vfs-map-cell {
-  display: inline-block;
+  display: block;
   max-width: 100%;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  font-size: 0.8125rem;
+  color: var(--p-text-muted-color);
+}
+
+/* 权限列：表头与单元格右对齐，与加宽的列宽配合保证八个图标单行排布 */
+.main-vfs-treetable :deep(.p-treetable-thead > tr > th:last-child) {
+  text-align: right;
+}
+
+.main-vfs-treetable :deep(.p-treetable-tbody > tr > td:last-child) {
+  text-align: right;
+}
+
+.main-vfs-treetable :deep(.p-treetable-tbody > tr > td:last-child .main-vfs-perm-icons) {
+  justify-content: flex-end;
 }
 
 /* 权限列图标：允许偏亮绿，禁止为暗淡灰 */
 .main-vfs-perm-icons {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 0.2rem 0.35rem;
+  max-width: 100%;
 }
 
 .main-vfs-perm-icons__i {
