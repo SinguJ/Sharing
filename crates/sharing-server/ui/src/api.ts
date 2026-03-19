@@ -226,6 +226,36 @@ export function itemsPreviewUrl(root: string, path: string): string {
 }
 
 /**
+ * GET items/content（目录 ZIP / 文件流）拉取为 Blob
+ *
+ * 用于目录打包：避免 `<a download>` 长时间无响应；可配合 UI 显示加载态。
+ * 携带与 fetchItems 相同的访问码头（Cookie 不足时由 buildAccessHeaders 补全）。
+ */
+export async function fetchItemsContentBlob(
+  root: string,
+  path: string,
+  codeFromPrompt?: string | null,
+  protectedFrom403?: string[] | null
+): Promise<Blob> {
+  const params = new URLSearchParams({ path })
+  const accessHeaders = await buildAccessHeaders(
+    root,
+    path,
+    codeFromPrompt,
+    protectedFrom403
+  )
+  const url = `/api/roots/${encodeURIComponent(root)}/items/content?${params}`
+  const res = await fetch(url, {
+    credentials: 'include',
+    headers: { ...accessHeaders },
+  })
+  if (!res.ok) {
+    throw new Error(await readHttpErrorMessage(res))
+  }
+  return res.blob()
+}
+
+/**
  * POST /api/roots/:root/items - 单文件上传
  * Query: path, overwrite?；Body: multipart file
  */

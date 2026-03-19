@@ -84,70 +84,9 @@
       </div>
     </div>
 
-    <!-- 工具条：PrimeVue Toolbar 收拢面包屑与操作区，保持两行纵向堆叠 -->
-    <Toolbar class="toolbar-panel surface-card share-toolbar-panel">
-      <template #start>
-        <div class="share-toolbar-stack">
-          <div class="toolbar-row breadcrumb-row">
-            <Breadcrumb :model="breadcrumbItems" class="breadcrumb-root" />
-          </div>
-          <div v-if="currentRoot" class="toolbar-row controls-row">
-            <div class="search-group">
-              <InputText
-                v-model="searchExt"
-                placeholder="扩展名，如 jpg,png"
-                class="ext-input ext-input--wide"
-                @input="debouncedSearch"
-              />
-            </div>
-            <div class="toolbar-actions">
-              <Button
-                icon="pi pi-upload"
-                text
-                size="small"
-                title="上传文件"
-                :disabled="uploading"
-                @click="triggerFileUpload"
-              />
-              <Button
-                icon="pi pi-folder-open"
-                text
-                size="small"
-                title="上传目录（ZIP）"
-                :disabled="uploading"
-                @click="triggerDirUpload"
-              />
-              <input
-                ref="fileInputRef"
-                type="file"
-                class="hidden-input"
-                multiple
-                @change="onFileSelected"
-              />
-              <input
-                ref="dirInputRef"
-                type="file"
-                class="hidden-input"
-                accept=".zip"
-                @change="onDirSelected"
-              />
-              <Button
-                icon="pi pi-refresh"
-                text
-                size="small"
-                title="刷新"
-                :disabled="uploading"
-                @click="() => loadList()"
-              />
-            </div>
-          </div>
-        </div>
-      </template>
-    </Toolbar>
-
     <!-- 多目录选择：卡片式布局，带文件夹图标 -->
     <div
-      v-if="roots.length > 1 && !currentRoot"
+      v-if="showRootSelector"
       class="root-selector surface-card"
     >
       <h2 class="root-selector-title">选择共享目录</h2>
@@ -179,26 +118,87 @@
       </div>
     </div>
 
-    <div v-else class="content surface-card">
-      <div v-if="loading" class="loading">
-        <ProgressSpinner />
+    <!-- 面包屑 + 工具行与表格合并为同一 surface-card，层次更紧凑 -->
+    <div v-else class="content surface-card browse-main-panel">
+      <div class="browse-panel-toolbar">
+        <div class="toolbar-row breadcrumb-row">
+          <Breadcrumb
+            :home="breadcrumbHome"
+            :model="breadcrumbItems"
+            class="breadcrumb-root"
+          />
+        </div>
+        <div v-if="effectiveRoot" class="toolbar-row controls-row">
+          <div class="search-group">
+            <InputText
+              v-model="searchExt"
+              placeholder="扩展名，如 jpg,png"
+              class="ext-input ext-input--wide"
+              @input="debouncedSearch"
+            />
+          </div>
+          <div class="toolbar-actions">
+            <Button
+              icon="pi pi-upload"
+              text
+              size="small"
+              title="上传文件"
+              :disabled="uploading"
+              @click="triggerFileUpload"
+            />
+            <Button
+              icon="pi pi-folder-open"
+              text
+              size="small"
+              title="上传目录（ZIP）"
+              :disabled="uploading"
+              @click="triggerDirUpload"
+            />
+            <input
+              ref="fileInputRef"
+              type="file"
+              class="hidden-input"
+              multiple
+              @change="onFileSelected"
+            />
+            <input
+              ref="dirInputRef"
+              type="file"
+              class="hidden-input"
+              accept=".zip"
+              @change="onDirSelected"
+            />
+            <Button
+              icon="pi pi-refresh"
+              text
+              size="small"
+              title="刷新"
+              :disabled="uploading"
+              @click="() => loadList()"
+            />
+          </div>
+        </div>
       </div>
-      <!-- 错误态：PrimeVue Message 统一 severity 样式与无障碍语义 -->
-      <div v-else-if="error" class="share-state-padding" role="alert">
-        <Message severity="error" :closable="false" class="share-inline-message">
-          {{ error }}
-        </Message>
-      </div>
-      <!-- 文件列表：DataTable 提供行结构、空状态插槽与后续扩展（排序等） -->
-      <DataTable
-        v-else
-        :value="entries"
-        data-key="path"
-        striped-rows
-        :row-class="fileRowClass"
-        class="share-file-table"
-        @row-click="onFileRowClick"
-      >
+
+      <div class="browse-panel-table">
+        <div v-if="loading" class="loading">
+          <ProgressSpinner />
+        </div>
+        <!-- 错误态：PrimeVue Message 统一 severity 样式与无障碍语义 -->
+        <div v-else-if="error" class="share-state-padding" role="alert">
+          <Message severity="error" :closable="false" class="share-inline-message">
+            {{ error }}
+          </Message>
+        </div>
+        <!-- 文件列表：DataTable 提供行结构、空状态插槽与后续扩展（排序等） -->
+        <DataTable
+          v-else
+          :value="entries"
+          data-key="path"
+          :row-class="fileRowClass"
+          class="share-file-table"
+          @row-click="onFileRowClick"
+        >
         <template #empty>
           <div class="share-empty-wrap share-empty-in-table">
             <Message severity="secondary" :closable="false" class="share-empty-message">
@@ -232,16 +232,16 @@
           <template #body="{ data }">
             <div class="file-item-actions" @click.stop>
               <!-- 使用 Button as="a"：与全局 Button 样式一致，并保留 download / target 等原生链接语义 -->
+              <!-- 目录 ZIP：服务端可能长时间打包，用 fetch+Blob 并显示 loading，避免「假死」无反馈 -->
               <Button
                 v-if="data.is_dir"
-                as="a"
                 variant="text"
                 rounded
                 icon="pi pi-download"
-                :href="itemsContentUrl(currentRoot!, data.path)"
-                :download="data.name + '.zip'"
+                :loading="zipBusyPath === data.path"
                 title="打包下载"
                 aria-label="打包下载"
+                @click="downloadDirectoryZip(data)"
               />
               <template v-else>
                 <Button
@@ -249,7 +249,7 @@
                   variant="text"
                   rounded
                   icon="pi pi-eye"
-                  :href="itemsPreviewUrl(currentRoot!, data.path)"
+                  :href="itemsPreviewUrl(effectiveRoot!, data.path)"
                   target="_blank"
                   rel="noopener"
                   title="预览"
@@ -260,7 +260,7 @@
                   variant="text"
                   rounded
                   icon="pi pi-download"
-                  :href="itemsContentUrl(currentRoot!, data.path)"
+                  :href="itemsContentUrl(effectiveRoot!, data.path)"
                   :download="data.name"
                   title="下载"
                   aria-label="下载"
@@ -269,7 +269,8 @@
             </div>
           </template>
         </Column>
-      </DataTable>
+        </DataTable>
+      </div>
     </div>
 
     <Dialog
@@ -312,7 +313,6 @@ import Menubar from 'primevue/menubar'
 import Menu from 'primevue/menu'
 import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
-import Toolbar from 'primevue/toolbar'
 import type { MenuItem } from 'primevue/menuitem'
 import { isShareDarkMode, toggleShareDarkMode } from '../theme'
 import type { RootInfo, DirEntry } from '../api'
@@ -328,13 +328,20 @@ import {
   postUpload,
   postExtractZip,
   fetchSearch,
+  fetchItemsContentBlob,
 } from '../api'
+import {
+  buildShareBrowsePath,
+  pathMatchSegments,
+  rootAndVirtualFromSegments,
+} from '../shareUrl'
 
 const route = useRoute()
 const router = useRouter()
 
 const roots = ref<RootInfo[]>([])
-const currentRoot = ref<string | null>(null)
+/** 目录打包下载进行中：记录 path，用于按钮 loading */
+const zipBusyPath = ref<string | null>(null)
 const entries = ref<DirEntry[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -360,10 +367,40 @@ const isDarkUi = ref(false)
  * 当前选中的根目录在界面上的展示名称（用于顶栏居中）
  * 无选中时提示用户选择，避免空白
  */
+/** 从 URL pathMatch 解析出的段（/share 之后） */
+const routeSegments = computed(() => pathMatchSegments(route.params.pathMatch))
+
+/** URL 中的 root 与虚拟路径；无 URL 根时 root 为 null */
+const parsedUrlPath = computed(() => rootAndVirtualFromSegments(routeSegments.value))
+
+/**
+ * 当前 API 使用的 root：优先地址栏第一段；仅单根 VFS 时允许省略在 URL 中
+ */
+const effectiveRoot = computed((): string | null => {
+  const fromUrl = parsedUrlPath.value.root
+  if (fromUrl) return fromUrl
+  if (roots.value.length === 1) return String(roots.value[0].id ?? 'v:0')
+  return null
+})
+
+/**
+ * 当前虚拟路径（传给 items?path=）：URL 有 root 时跟随 URL；单根且仅停在 /share/ 时为 /
+ */
+const effectiveVirtualPath = computed((): string => {
+  if (parsedUrlPath.value.root) return parsedUrlPath.value.virtualPath
+  if (roots.value.length === 1) return '/'
+  return '/'
+})
+
+/** 多根且地址栏未出现 root 段时展示根选择卡片 */
+const showRootSelector = computed(
+  () => roots.value.length > 1 && !parsedUrlPath.value.root
+)
+
 const currentRootDisplayName = computed(() => {
-  if (!currentRoot.value) return '未选择文件系统'
-  const hit = roots.value.find((x) => String(x.id ?? 'v:0') === currentRoot.value)
-  return hit?.name || currentRoot.value
+  if (!effectiveRoot.value) return '未选择文件系统'
+  const hit = roots.value.find((x) => String(x.id ?? 'v:0') === effectiveRoot.value)
+  return hit?.name || effectiveRoot.value
 })
 
 /**
@@ -375,7 +412,7 @@ const fsMenuItems = computed((): MenuItem[] =>
     return {
       label: r.name || `目录 ${id}`,
       styleClass:
-        currentRoot.value === id ? 'share-fs-menu-item--active' : undefined,
+        effectiveRoot.value === id ? 'share-fs-menu-item--active' : undefined,
       command: () => {
         selectRoot(id)
         fsMenuRef.value?.hide()
@@ -403,7 +440,7 @@ function debouncedSearch() {
 
 async function runSearch() {
   searchTimer = null
-  if (!currentRoot.value) return
+  if (!effectiveRoot.value) return
   const q = searchQuery.value.trim()
   const ext = searchExt.value.trim()
   if (!q && !ext) {
@@ -414,7 +451,7 @@ async function runSearch() {
   error.value = ''
   try {
     const data = await fetchSearch(
-      currentRoot.value!,
+      effectiveRoot.value!,
       q || undefined,
       ext || undefined,
       undefined,
@@ -438,25 +475,32 @@ async function runSearch() {
   }
 }
 
-const currentPath = computed(() => {
-  const p = route.params.pathMatch
-  if (typeof p === 'string' && p) return decodeURIComponent(p)
-  if (Array.isArray(p) && p.length) return p.map(decodeURIComponent).join('/')
-  return ''
-})
+/** 面包屑首页：PrimeVue Home 图标，回到当前 root 的虚拟根 / */
+const breadcrumbHome = computed(
+  (): MenuItem => ({
+    icon: 'pi pi-home',
+    command: () => {
+      const er = effectiveRoot.value
+      if (!er) return
+      router.push({ path: buildShareBrowsePath(er, '/') })
+    },
+  })
+)
 
-const breadcrumbItems = computed(() => {
-  const path = currentPath.value
-  const parts = path ? path.split('/').filter(Boolean) : []
-  const items: { label: string; route?: { path: string } }[] = [{ label: '/' }]
+/** 面包屑除首页外的路径段：点击 command 跳转，避免错误使用 hash 内 path 导致一律回到 /share# */
+const breadcrumbItems = computed((): MenuItem[] => {
+  const er = effectiveRoot.value
+  if (!er) return []
+  const vp = effectiveVirtualPath.value.replace(/^\/+/, '')
+  const parts = vp ? vp.split('/').filter(Boolean) : []
+  const items: MenuItem[] = []
   let acc = ''
   for (const p of parts) {
     acc += (acc ? '/' : '') + p
+    const segmentPath = '/' + acc
     items.push({
       label: p,
-      route: {
-        path: '/' + acc.split('/').map(encodeURIComponent).join('/'),
-      },
+      command: () => router.push({ path: buildShareBrowsePath(er, segmentPath) }),
     })
   }
   return items
@@ -480,19 +524,16 @@ function onFileRowClick(e: { data: DirEntry }) {
 
 async function loadRoots() {
   roots.value = await fetchRoots()
-  if (roots.value.length === 1 && !currentRoot.value) {
-    currentRoot.value = String(roots.value[0].id ?? 'v:0')
-  }
 }
 
 async function loadList(retryWithCode?: string | null, protectedPaths?: string[] | null) {
-  if (!currentRoot.value) return
+  if (!effectiveRoot.value) return
   loading.value = true
   error.value = ''
   try {
     const data = await fetchItems(
-      currentRoot.value,
-      currentPath.value,
+      effectiveRoot.value,
+      effectiveVirtualPath.value,
       retryWithCode ?? undefined,
       protectedPaths ?? lastProtectedPaths ?? undefined
     )
@@ -517,8 +558,8 @@ async function loadList(retryWithCode?: string | null, protectedPaths?: string[]
 }
 
 function submitAccessCode() {
-  if (currentRoot.value && accessCodeInput.value.trim()) {
-    setAccessCodeCookie(currentRoot.value, accessCodeInput.value.trim())
+  if (effectiveRoot.value && accessCodeInput.value.trim()) {
+    setAccessCodeCookie(effectiveRoot.value, accessCodeInput.value.trim())
     accessCodeVisible.value = false
     accessCodeRetry?.()
   }
@@ -531,17 +572,39 @@ function submitAccessCode() {
  * 3. 显式调用 loadList 确保立即加载目录内容（不依赖 watch 时机）
  */
 function selectRoot(id: string) {
-  currentRoot.value = id
-  router.replace({ path: '/', query: { root: id } })
-  loadList()
+  router.replace({ path: buildShareBrowsePath(id, '/') })
 }
 
-function navigate(path: string) {
-  const encoded = path
-    .split('/')
-    .map(encodeURIComponent)
-    .join('/')
-  router.replace('/' + encoded)
+/** 进入子目录：写入 /share/{root}/... 而非在 path 前多拼一个 / 造成 //Tools */
+function navigate(virtualPath: string) {
+  const er = effectiveRoot.value
+  if (!er) return
+  router.push({ path: buildShareBrowsePath(er, virtualPath) })
+}
+
+/** 异步打包下载目录，带加载态与访问码头 */
+async function downloadDirectoryZip(data: DirEntry) {
+  const er = effectiveRoot.value
+  if (!er) return
+  zipBusyPath.value = data.path
+  try {
+    const blob = await fetchItemsContentBlob(
+      er,
+      data.path,
+      undefined,
+      lastProtectedPaths ?? undefined
+    )
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${data.name}.zip`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    alert(e instanceof Error ? e.message : String(e))
+  } finally {
+    zipBusyPath.value = null
+  }
 }
 
 async function initWantSharing() {
@@ -576,13 +639,13 @@ function detectClientPlatform(): { os: string; arch: string } {
 
 /** 触发文件选择（单文件/多文件） */
 function triggerFileUpload() {
-  if (!currentRoot.value) return
+  if (!effectiveRoot.value) return
   fileInputRef.value?.click()
 }
 
 /** 触发目录上传（ZIP） */
 function triggerDirUpload() {
-  if (!currentRoot.value) return
+  if (!effectiveRoot.value) return
   dirInputRef.value?.click()
 }
 
@@ -590,18 +653,30 @@ function triggerDirUpload() {
 async function onFileSelected(e: Event) {
   const input = e.target as HTMLInputElement
   const files = input.files
-  if (!files?.length || !currentRoot.value) return
+  if (!files?.length || !effectiveRoot.value) return
   uploading.value = true
-  const code = getAccessCodeFromCookie(currentRoot.value)
+  const code = getAccessCodeFromCookie(effectiveRoot.value)
   try {
     for (let i = 0; i < files.length; i++) {
       try {
-        await postUpload(currentRoot.value, currentPath.value, files[i], false, code)
+        await postUpload(
+          effectiveRoot.value,
+          effectiveVirtualPath.value,
+          files[i],
+          false,
+          code
+        )
       } catch (upErr) {
         const msg = upErr instanceof Error ? upErr.message : String(upErr)
         if (msg.includes('已存在') || msg.includes('overwrite')) {
           if (confirm(`${files[i].name} 已存在，是否覆盖？`)) {
-            await postUpload(currentRoot.value, currentPath.value, files[i], true, code)
+            await postUpload(
+              effectiveRoot.value,
+              effectiveVirtualPath.value,
+              files[i],
+              true,
+              code
+            )
           }
         } else {
           throw upErr
@@ -621,11 +696,16 @@ async function onFileSelected(e: Event) {
 async function onDirSelected(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
-  if (!file || !currentRoot.value) return
+  if (!file || !effectiveRoot.value) return
   uploading.value = true
-  const code = getAccessCodeFromCookie(currentRoot.value)
+  const code = getAccessCodeFromCookie(effectiveRoot.value)
   try {
-    await postExtractZip(currentRoot.value, currentPath.value, file, code)
+    await postExtractZip(
+      effectiveRoot.value,
+      effectiveVirtualPath.value,
+      file,
+      code
+    )
     input.value = ''
     await loadList()
   } catch (err) {
@@ -658,33 +738,35 @@ async function downloadSharing() {
   }
 }
 
-// 切换目录或路径时：有搜索词则执行检索，否则加载目录列表
+// 切换 root / 虚拟路径时：有搜索词则检索，否则列目录
 watch(
-  [currentRoot, currentPath],
+  [effectiveRoot, effectiveVirtualPath],
   () => {
-    if (!currentRoot.value) return
+    if (!effectiveRoot.value) return
     if (searchQuery.value.trim() || searchExt.value.trim()) {
       runSearch()
     } else {
       loadList()
     }
   },
-  { immediate: false }
+  { immediate: true }
 )
 
 onMounted(async () => {
   isDarkUi.value = isShareDarkMode()
   await loadRoots()
   await initWantSharing()
-  if (roots.value.length > 1) {
-    const hashRoot = route.query.root as string | undefined
-    if (hashRoot) {
-      currentRoot.value = hashRoot
-    }
-  } else if (roots.value.length === 1) {
-    currentRoot.value = String(roots.value[0].id ?? 'v:0')
+  /** 旧书签 ?root= 迁移到路径形态 /share/{root} */
+  const legacyRoot = route.query.root as string | undefined
+  if (legacyRoot && routeSegments.value.length === 0) {
+    router.replace({ path: buildShareBrowsePath(legacyRoot, '/') })
+    return
   }
-  if (currentRoot.value) loadList()
+  /** 单根时默认补全 URL，便于分享与刷新 */
+  if (roots.value.length === 1 && routeSegments.value.length === 0) {
+    const id = String(roots.value[0].id ?? 'v:0')
+    router.replace({ path: buildShareBrowsePath(id, '/') })
+  }
 })
 </script>
 
@@ -821,28 +903,22 @@ onMounted(async () => {
     0 8px 32px rgba(0, 0, 0, 0.5);
 }
 
-/* ---------- 工具条：Toolbar 去默认底框，内层纵向堆叠 ---------- */
-.toolbar-panel {
-  padding: 1rem 1.25rem;
-  margin-bottom: 1.25rem;
-}
-
-.share-toolbar-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  width: 100%;
-  min-width: 0;
-}
-
-:deep(.share-toolbar-panel.p-toolbar) {
-  border: none;
-  background: transparent;
+/* ---------- 列表主卡片内：面包屑 + 工具行与表格同一面板 ---------- */
+.browse-main-panel {
   padding: 0;
-  gap: 0;
+  overflow: hidden;
 }
 
-:deep(.share-toolbar-panel .p-toolbar-start) {
+.browse-panel-toolbar {
+  padding: 1rem 1.25rem 0.875rem;
+  border-bottom: 1px solid var(--p-surface-border);
+}
+
+.browse-panel-table {
+  min-height: 10rem;
+}
+
+.browse-panel-toolbar .toolbar-row {
   width: 100%;
   min-width: 0;
 }
@@ -922,6 +998,13 @@ onMounted(async () => {
 :deep(.breadcrumb-root a.p-breadcrumb-item-label) {
   color: var(--p-text-color);
   font-weight: 500;
+  text-decoration: none;
+}
+
+/* 首页图标：与文字链一致无下划线 */
+:deep(.breadcrumb-root .p-breadcrumb-home-item a),
+:deep(.breadcrumb-root .p-breadcrumb-home-item .p-breadcrumb-item-icon) {
+  text-decoration: none;
 }
 
 :deep(.breadcrumb-root .p-breadcrumb-separator),
@@ -1024,6 +1107,15 @@ onMounted(async () => {
   min-height: 12rem;
 }
 
+/* 预览/下载：锚点按钮上的图标不应出现链接下划线 */
+.file-item-actions :deep(a.p-button) {
+  text-decoration: none;
+}
+
+.file-item-actions :deep(a.p-button .p-button-icon) {
+  text-decoration: none;
+}
+
 .loading {
   padding: 2.5rem;
   display: flex;
@@ -1075,10 +1167,17 @@ onMounted(async () => {
 
 :deep(.share-file-table .p-datatable-tbody > tr.share-row-dir) {
   cursor: pointer;
+  background: color-mix(in srgb, var(--p-primary-color) 6%, transparent);
+  font-weight: 600;
 }
 
 :deep(.share-file-table .p-datatable-tbody > tr.share-row-file) {
   cursor: default;
+  background: transparent;
+}
+
+:deep(.share-file-table .p-datatable-tbody > tr.share-row-file:nth-child(even)) {
+  background: color-mix(in srgb, var(--p-surface-500) 4%, transparent);
 }
 
 .file-cell-main {
@@ -1090,6 +1189,14 @@ onMounted(async () => {
 
 .file-cell-main > i {
   flex-shrink: 0;
+  font-size: 1.15rem;
+}
+
+:deep(.share-row-dir .file-cell-main > .pi-folder) {
+  color: var(--p-primary-color);
+}
+
+:deep(.share-row-file .file-cell-main > .pi-file) {
   color: var(--p-text-muted-color);
 }
 
@@ -1099,6 +1206,15 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+:deep(.share-row-dir .file-cell-main .name) {
+  color: var(--p-text-color);
+}
+
+:deep(.share-row-file .file-cell-main .name) {
+  color: var(--p-text-muted-color);
+  font-weight: 500;
 }
 
 .share-col-size .meta {
@@ -1153,8 +1269,8 @@ onMounted(async () => {
 }
 
 @media (max-width: 640px) {
-  .toolbar-panel {
-    padding: 0.875rem 1rem;
+  .browse-panel-toolbar {
+    padding: 0.875rem 1rem 0.75rem;
   }
 
   .nav-search-field {
