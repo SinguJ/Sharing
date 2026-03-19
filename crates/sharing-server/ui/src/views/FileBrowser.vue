@@ -1,76 +1,93 @@
 <template>
   <div class="file-browser">
-    <div class="toolbar">
-      <Breadcrumb :model="breadcrumbItems" />
-      <div v-if="currentRoot" class="search-bar">
-        <span class="p-input-icon-left">
-          <i class="pi pi-search" />
+    <!-- 顶栏：站点式标题区，与下方工具卡片分层 -->
+    <header class="page-header">
+      <h1 class="page-title">Sharing</h1>
+      <p class="page-subtitle">浏览、搜索与下载共享文件</p>
+    </header>
+
+    <!-- 工具条卡片：面包屑单独一行，搜索与操作第二行（窄屏自动折行） -->
+    <section class="toolbar-panel surface-card">
+      <div class="toolbar-row breadcrumb-row">
+        <Breadcrumb :model="breadcrumbItems" class="breadcrumb-root" />
+      </div>
+      <div v-if="currentRoot" class="toolbar-row controls-row">
+        <div class="search-group">
+          <!-- PrimeVue 4 推荐 IconField + InputIcon，避免旧版 p-input-icon-left 与主题错位 -->
+          <IconField class="search-field">
+            <InputIcon>
+              <i class="pi pi-search" />
+            </InputIcon>
+            <InputText
+              v-model="searchQuery"
+              placeholder="搜索文件名…"
+              class="search-input"
+              @input="debouncedSearch"
+            />
+          </IconField>
           <InputText
-            v-model="searchQuery"
-            placeholder="搜索文件名…"
-            class="search-input"
+            v-model="searchExt"
+            placeholder="扩展名，如 jpg,png"
+            class="ext-input"
             @input="debouncedSearch"
           />
-        </span>
-        <InputText
-          v-model="searchExt"
-          placeholder="扩展名，如 jpg,png"
-          class="ext-input"
-          @input="debouncedSearch"
-        />
+        </div>
+        <div class="toolbar-actions">
+          <Button
+            icon="pi pi-upload"
+            text
+            size="small"
+            title="上传文件"
+            :disabled="uploading"
+            @click="triggerFileUpload"
+          />
+          <Button
+            icon="pi pi-folder-open"
+            text
+            size="small"
+            title="上传目录（ZIP）"
+            :disabled="uploading"
+            @click="triggerDirUpload"
+          />
+          <input
+            ref="fileInputRef"
+            type="file"
+            class="hidden-input"
+            multiple
+            @change="onFileSelected"
+          />
+          <input
+            ref="dirInputRef"
+            type="file"
+            class="hidden-input"
+            accept=".zip"
+            @change="onDirSelected"
+          />
+          <Button
+            v-if="showWantSharing"
+            label="我也想要 Sharing"
+            icon="pi pi-download"
+            text
+            size="small"
+            @click="downloadSharing"
+          />
+          <Button
+            icon="pi pi-refresh"
+            text
+            size="small"
+            title="刷新"
+            :disabled="uploading"
+            @click="() => loadList()"
+          />
+        </div>
       </div>
-      <div class="toolbar-actions">
-        <Button
-          icon="pi pi-upload"
-          text
-          size="small"
-          title="上传文件"
-          :disabled="uploading"
-          @click="triggerFileUpload"
-        />
-        <Button
-          icon="pi pi-folder-open"
-          text
-          size="small"
-          title="上传目录（ZIP）"
-          :disabled="uploading"
-          @click="triggerDirUpload"
-        />
-        <input
-          ref="fileInputRef"
-          type="file"
-          class="hidden-input"
-          multiple
-          @change="onFileSelected"
-        />
-        <input
-          ref="dirInputRef"
-          type="file"
-          class="hidden-input"
-          accept=".zip"
-          @change="onDirSelected"
-        />
-        <Button
-          v-if="showWantSharing"
-          label="我也想要 Sharing"
-          icon="pi pi-download"
-          text
-          size="small"
-          @click="downloadSharing"
-        />
-        <Button
-          icon="pi pi-refresh"
-          text
-          size="small"
-          title="刷新"
-          :disabled="uploading"
-          @click="() => loadList()"
-        />
-      </div>
-    </div>
+    </section>
 
     <!-- 多目录选择：卡片式布局，带文件夹图标 -->
-    <div v-if="roots.length > 1 && !currentRoot" class="root-selector">
+    <div
+      v-if="roots.length > 1 && !currentRoot"
+      class="root-selector surface-card"
+    >
       <h2 class="root-selector-title">选择共享目录</h2>
       <p class="root-selector-desc">请选择一个目录开始浏览</p>
       <div class="root-cards">
@@ -87,7 +104,7 @@
       </div>
     </div>
 
-    <div v-else class="content">
+    <div v-else class="content surface-card">
       <div v-if="loading" class="loading">
         <ProgressSpinner />
       </div>
@@ -97,8 +114,8 @@
       <div v-else class="file-list">
         <!-- 空目录提示 -->
         <div v-if="entries.length === 0" class="empty-state">
-          <i class="pi pi-inbox empty-state-icon" />
-          <p>此目录为空</p>
+          <i class="pi pi-inbox empty-state-icon" aria-hidden="true" />
+          <p class="empty-state-text">此目录为空</p>
         </div>
         <div
           v-for="entry in entries"
@@ -114,54 +131,60 @@
               formatSize(entry.size)
             }}</span>
           </div>
-          <a
-            v-if="entry.is_dir"
-            :href="itemsContentUrl(currentRoot!, entry.path)"
-            :download="entry.name + '.zip'"
-            class="btn-download"
-            title="打包下载"
-            @click.stop
-          >
-            <i class="pi pi-download" />
-          </a>
-          <template v-else>
+          <!-- 固定操作列宽度，避免图标按钮在 flex 下抖动错位 -->
+          <div class="file-item-actions">
             <a
-              :href="itemsPreviewUrl(currentRoot!, entry.path)"
-              target="_blank"
-              rel="noopener"
-              class="btn-download"
-              title="预览"
-              @click.stop
-            >
-              <i class="pi pi-eye" />
-            </a>
-            <a
+              v-if="entry.is_dir"
               :href="itemsContentUrl(currentRoot!, entry.path)"
-              :download="entry.name"
+              :download="entry.name + '.zip'"
               class="btn-download"
-              title="下载"
+              title="打包下载"
               @click.stop
             >
               <i class="pi pi-download" />
             </a>
-          </template>
+            <template v-else>
+              <a
+                :href="itemsPreviewUrl(currentRoot!, entry.path)"
+                target="_blank"
+                rel="noopener"
+                class="btn-download"
+                title="预览"
+                @click.stop
+              >
+                <i class="pi pi-eye" />
+              </a>
+              <a
+                :href="itemsContentUrl(currentRoot!, entry.path)"
+                :download="entry.name"
+                class="btn-download"
+                title="下载"
+                @click.stop
+              >
+                <i class="pi pi-download" />
+              </a>
+            </template>
+          </div>
         </div>
       </div>
     </div>
 
     <Dialog
       v-model:visible="accessCodeVisible"
+      class="access-dialog"
       header="访问码"
       modal
       :closable="false"
     >
-      <p>该目录需要访问码才能访问，请输入：</p>
-      <InputText
-        v-model="accessCodeInput"
-        placeholder="访问码"
-        class="w-full"
-        @keyup.enter="submitAccessCode"
-      />
+      <div class="dialog-body">
+        <p class="dialog-hint">该目录需要访问码才能访问，请输入：</p>
+        <InputText
+          v-model="accessCodeInput"
+          placeholder="访问码"
+          class="access-code-input"
+          @keyup.enter="submitAccessCode"
+        />
+      </div>
       <template #footer>
         <Button label="取消" text @click="accessCodeVisible = false" />
         <Button label="确定" @click="submitAccessCode" />
@@ -176,6 +199,8 @@ import { useRoute, useRouter } from 'vue-router'
 import Breadcrumb from 'primevue/breadcrumb'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
+import IconField from 'primevue/iconfield'
+import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import ProgressSpinner from 'primevue/progressspinner'
 import type { RootInfo, DirEntry } from '../api'
@@ -497,64 +522,151 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+/* 页面主容器：与 share-base 中 #app > .share-app 的 max-width 对齐 */
 .file-browser {
-  max-width: 900px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 1.5rem 2rem;
+  padding: 1.25rem 0 2rem;
+  box-sizing: border-box;
 }
 
-.toolbar {
+/* ---------- 顶栏标题 ---------- */
+.page-header {
+  margin-bottom: 1.25rem;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--p-text-color);
+}
+
+.page-subtitle {
+  margin: 0.35rem 0 0;
+  font-size: 0.95rem;
+  color: var(--p-text-muted-color);
+}
+
+/* ---------- 通用表面卡片（工具条 / 目录选择 / 列表） ---------- */
+.surface-card {
+  background: var(--p-surface-100);
+  border: 1px solid var(--p-surface-border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+/* ---------- 工具条面板（与 .surface-card 同用） ---------- */
+.toolbar-panel {
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.25rem;
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.toolbar-row {
+  display: flex;
   align-items: center;
-  margin-bottom: 1rem;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.breadcrumb-row {
+  align-items: flex-start;
+}
+
+.controls-row {
   flex-wrap: wrap;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 1rem;
 }
 
-.search-bar {
+.search-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  flex: 1 1 280px;
+  min-width: 0;
 }
 
-.search-bar .search-input {
-  width: 180px;
-  padding: 0.35rem 0.5rem 0.35rem 2rem;
+/* IconField 在 flex 内占满可用宽度，避免搜索框过窄 */
+.search-field {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 420px;
 }
 
-.search-bar .ext-input {
-  width: 120px;
-  padding: 0.35rem 0.5rem;
+.search-field .search-input {
+  width: 100%;
+}
+
+.ext-input {
+  flex: 1 1 160px;
+  min-width: 140px;
+  max-width: 260px;
 }
 
 .toolbar-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.125rem;
+  flex-shrink: 0;
+}
+
+/* 面包屑：透明背景、可换行，链接颜色跟随主题 */
+:deep(.breadcrumb-root.p-breadcrumb) {
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+:deep(.breadcrumb-root .p-breadcrumb-list) {
+  flex-wrap: wrap;
   gap: 0.25rem;
 }
 
-/* 多目录选择 - 卡片式布局 */
+:deep(.breadcrumb-root .p-breadcrumb-item-label),
+:deep(.breadcrumb-root a.p-breadcrumb-item-label) {
+  color: var(--p-text-color);
+}
+
+:deep(.breadcrumb-root .p-breadcrumb-separator) {
+  color: var(--p-text-muted-color);
+}
+
+/* ---------- 多根目录选择 ---------- */
 .root-selector {
-  padding: 3rem 2rem;
+  padding: 2.5rem 1.5rem;
   text-align: center;
 }
+
 .root-selector-title {
   font-size: 1.5rem;
   font-weight: 600;
   color: var(--p-text-color);
   margin: 0 0 0.5rem;
 }
+
 .root-selector-desc {
   color: var(--p-text-muted-color);
   margin: 0 0 2rem;
   font-size: 0.95rem;
 }
+
 .root-cards {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 1rem;
 }
+
 .root-card {
   display: flex;
   flex-direction: column;
@@ -562,43 +674,49 @@ onMounted(async () => {
   gap: 0.75rem;
   padding: 1.5rem 2rem;
   min-width: 140px;
-  background: var(--p-surface-100);
+  /* 内层卡片略亮于外层 surface-card，形成层次 */
+  background: var(--p-surface-0);
   border: 1px solid var(--p-surface-border);
   border-radius: 12px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
 }
+
 .root-card:hover {
   background: var(--p-surface-hover);
   border-color: var(--p-primary-color);
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
+
 .root-card-icon {
   font-size: 2.5rem;
   color: var(--p-primary-color);
 }
+
 .root-card-name {
   font-weight: 500;
   color: var(--p-text-color);
 }
 
+/* ---------- 文件列表主卡片 ---------- */
 .content {
-  background: var(--p-surface-100);
-  border-radius: 8px;
-  border: 1px solid var(--p-surface-border);
-  overflow: hidden;
+  min-height: 12rem;
 }
 
 .loading {
-  padding: 2rem;
+  padding: 2.5rem;
   display: flex;
   justify-content: center;
   align-items: center;
 }
 
 .error {
-  padding: 2rem;
+  padding: 1.5rem 1.25rem;
   color: var(--p-red-500);
 }
 
@@ -606,13 +724,37 @@ onMounted(async () => {
   padding: 0;
 }
 
+/* 空目录：居中、弱化色、保证与卡片背景对比可读 */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 1.5rem;
+  gap: 0.75rem;
+  text-align: center;
+}
+
+.empty-state-icon {
+  font-size: 2.75rem;
+  color: var(--p-text-muted-color);
+  opacity: 0.9;
+}
+
+.empty-state-text {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--p-text-muted-color);
+}
+
 .file-item {
   display: flex;
   align-items: center;
-  padding: 0.75rem 1rem;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0.625rem 1rem;
   border-bottom: 1px solid var(--p-surface-border);
   cursor: pointer;
-  /* 显式使用主题前景色，避免继承链断裂时出现与 surface 对比不足 */
   color: var(--p-text-color);
 }
 
@@ -639,27 +781,71 @@ onMounted(async () => {
 
 .file-item-main .name {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .file-item-main .meta {
+  flex-shrink: 0;
   color: var(--p-text-muted-color);
   font-size: 0.85rem;
 }
 
+/* 操作列：固定宽度，图标垂直水平对齐 */
+.file-item-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.125rem;
+  width: 5.5rem;
+  flex-shrink: 0;
+}
+
+.file-item-dir .file-item-actions {
+  width: 2.75rem;
+}
+
 .btn-download {
-  padding: 0.25rem 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
   color: var(--p-primary-color);
   text-decoration: none;
-  border-radius: 4px;
+  border-radius: 8px;
 }
 
 .btn-download:hover {
   background: var(--p-primary-color);
-  color: white;
+  color: var(--p-primary-contrast-color);
 }
 
-.w-full {
+/* ---------- 访问码对话框 ---------- */
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.dialog-hint {
+  margin: 0;
+  color: var(--p-text-color);
+}
+
+.access-code-input {
   width: 100%;
+  box-sizing: border-box;
+}
+
+:deep(.access-dialog .p-dialog-footer) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .hidden-input {
@@ -668,5 +854,30 @@ onMounted(async () => {
   height: 0;
   opacity: 0;
   pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .page-title {
+    font-size: 1.5rem;
+  }
+
+  .toolbar-panel {
+    padding: 0.875rem 1rem;
+  }
+
+  .search-field {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .ext-input {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .toolbar-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 </style>
