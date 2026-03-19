@@ -129,11 +129,15 @@ pub fn list_dir(config: &Config, root: &str, path: &str) -> Option<Vec<ListEntry
         if mp_trim == "/" || mp_trim == path_norm_trim {
             continue;
         }
-        let rest = mp_trim.strip_prefix(&path_prefix)?;
-        let next_seg = rest.split('/').next()?;
-        if next_seg.is_empty() {
+        // 注意：此处禁止对 strip_prefix 使用 `?`。不匹配当前 path_prefix 的挂载应跳过；
+        // 若用 `?`，遇到第一个不匹配的挂载就会让整个 list_dir 返回 None，导致非根路径列目录 404。
+        let Some(rest) = mp_trim.strip_prefix(&path_prefix) else {
             continue;
-        }
+        };
+        let next_seg = match rest.split('/').next() {
+            Some(s) if !s.is_empty() => s,
+            _ => continue,
+        };
         if names.contains(next_seg) {
             continue;
         }
@@ -179,6 +183,15 @@ pub fn list_dir(config: &Config, root: &str, path: &str) -> Option<Vec<ListEntry
         (false, true) => std::cmp::Ordering::Greater,
         _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
     });
+
+    // 无子项时：仅当路径在 VFS 上解析为「真实目录」时才视为空目录列表；
+    // 若解析为文件，应交给上层 items 处理器走文件元数据分支；若无法解析则 404。
+    if entries.is_empty() {
+        match resolve_path(config, root, path) {
+            Some(r) if r.is_dir => {}
+            _ => return None,
+        }
+    }
 
     Some(entries)
 }
