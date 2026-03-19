@@ -178,20 +178,70 @@ pub fn list_dir(config: &Config, root: &str, path: &str) -> Option<Vec<ListEntry
         });
     }
 
-    entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
-        (true, false) => std::cmp::Ordering::Less,
-        (false, true) => std::cmp::Ordering::Greater,
-        _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-    });
+    // 3. 挂载目录内部的子路径：例如挂载在 /Widget/Plugin，列 /Widget/Plugin/extra 时
+    //    段 1 只处理「虚拟路径 == 挂载点」的精确相等，段 2 只追加「更深一层挂载」的虚拟名；
+    //    对 extra 这类仅存在于磁盘上的子目录，必须在 resolve 得到的 real_path 上 read_dir，否则会误报空目录。
+    if entries.is_empty() {
+        match resolve_path(config, root, path) {
+            Some(r) if r.is_dir => {
+                let mount_vp = normalize_virtual_path(&r.mount_virtual_path);
+                if path_norm != mount_vp {
+                    if let Ok(rd) = std::fs::read_dir(&r.real_path) {
+                        for e in rd.flatten() {
+                            let name = e.file_name().to_string_lossy().to_string();
+                            if name.starts_with('.') {
+                                continue;
+                            }
+                            if names.contains(&name) {
+                                continue;
+                            }
+                            names.insert(name.clone());
+                            let meta = e.metadata().ok();
+                            let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+                            let size = meta.as_ref().and_then(|m| {
+                                if m.is_file() {
+                                    Some(m.len())
+                                } else {
+                                    None
+                                }
+                            });
+                            let modified = meta
+                                .and_then(|m| m.modified().ok())
+                                .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
+                            let entry_path = if path_norm == "/" {
+                                format!("/{}", name)
+                            } else {
+                                format!("{}/{}", path_norm, name)
+                            };
+                            entries.push(ListEntry {
+                                name,
+                                path: entry_path,
+                                is_dir,
+                                size,
+                                modified,
+                            });
+                        }
+                    }
+                }
+            }
+            _ => return None,
+        }
+    }
 
-    // 无子项时：仅当路径在 VFS 上解析为「真实目录」时才视为空目录列表；
-    // 若解析为文件，应交给上层 items 处理器走文件元数据分支；若无法解析则 404。
+    // 仍无子项：仅当路径解析为真实目录时才允许空列表（挂载点根且磁盘空）；
+    // 解析为文件交给上层走文件元数据；无法解析则 404。
     if entries.is_empty() {
         match resolve_path(config, root, path) {
             Some(r) if r.is_dir => {}
             _ => return None,
         }
     }
+
+    entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+    });
 
     Some(entries)
 }

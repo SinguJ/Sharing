@@ -68,6 +68,25 @@ async fn get_items_directory_listing() {
     assert!(children.iter().any(|c| c["name"] == "a.txt"));
 }
 
+/// GET items：虚拟挂载点非 `/`（如 /App）时，其下磁盘子目录须列出内容，不能误报空目录
+///
+/// 回归：list_dir 段 1 仅处理 virtual_path == path 的精确匹配，段 2 只合成更深挂载名；
+/// 须在挂载点之下的真实路径上 read_dir（回归：非根挂载子路径上曾误报空目录）。
+#[tokio::test]
+async fn get_items_subdirectory_under_named_mount_lists_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_file_under(&tmp, "app/sub/inner.txt", b"x");
+    let vfs = single_mount_vfs(&tmp, "/App", "app", DirPermissions::default(), None);
+    let app = router(config_with_vfs(vfs));
+    let uri = format!("{}?path=/App/sub", items_base());
+    let (status, bytes, _) = oneshot_request(app, Method::GET, &uri, &[], Body::empty()).await;
+    assert_eq!(status, 200);
+    let v = body_json(&bytes);
+    assert_eq!(v["type"].as_str(), Some("directory"));
+    let children = v["children"].as_array().unwrap();
+    assert!(children.iter().any(|c| c["name"] == "inner.txt"));
+}
+
 /// GET items：文件元数据
 #[tokio::test]
 async fn get_items_file_metadata() {
