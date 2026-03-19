@@ -17,15 +17,19 @@
 ## 快速开始
 
 ```bash
-# 在项目根目录运行（默认启动管理端 GUI）
+# 管理端 GUI（workspace 默认）：先构建前端，再启动 Tauri（cargo run 不会自动起 Vite）
+npm --prefix crates/sharing-manager/ui ci
+npm --prefix crates/sharing-manager/ui run build
 cargo run
 
-# 开发模式（热重载前端，需先 cargo install tauri-cli）
-cd crates/sharing-manager/src-tauri && cargo tauri dev
+# 管理端 + Vue 热重载（需已安装 tauri-cli，如 cargo install tauri-cli）
+cd crates/sharing-manager/src-tauri && cargo tauri dev --config ./tauri-vite.conf.json
 
 # 仅运行 HTTP 服务（调试用，需先配置共享目录）
 cargo run -p sharing-server
 ```
+
+说明：`tauri.conf.json` 中 `devUrl` 为 `null`，避免仅执行 `cargo run` 时 WebView 访问未启动的 `localhost:5173`。详见 [crates/sharing-manager/src-tauri/DEV.md](crates/sharing-manager/src-tauri/DEV.md)。
 
 ## 使用说明
 

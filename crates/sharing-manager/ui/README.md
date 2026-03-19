@@ -9,8 +9,8 @@
 ```bash
 cd crates/sharing-manager/ui
 npm ci
-npm run dev    # 与 src-tauri 中 devUrl 联调，需另开终端 cargo tauri dev
-npm run build  # 产出 dist/，供 Tauri frontendDist 打包嵌入
+npm run build  # 产出 dist/；`cargo run` 管理端依赖此目录
+npm run dev    # 仅调试 Vue 时用；与 Tauri 联调请见 ../src-tauri/DEV.md
 ```
 
 ## 说明
