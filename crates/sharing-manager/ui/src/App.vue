@@ -726,22 +726,67 @@ function onPermsStub(): void {
         <Button icon="pi pi-cog" text rounded aria-label="设置" @click="goSettings" />
       </header>
 
-      <Panel header="服务状态" class="mb-3 manager-panel">
-        <div class="service-status-grid">
-          <dl class="service-status-dl">
-            <div class="service-status-dl__row">
-              <dt>状态</dt>
-              <dd>{{ statusText }}</dd>
+      <Panel header="服务状态" class="mb-3 manager-panel service-status-panel">
+        <div class="service-status-shell">
+          <div class="service-status-top">
+            <div class="service-status-top__intro">
+              <span
+                class="service-status-pill"
+                :class="
+                  statusRunning ? 'service-status-pill--on' : 'service-status-pill--off'
+                "
+              >
+                {{ statusText }}
+              </span>
+              <p class="service-status-top__hint">本机与局域网访问信息</p>
             </div>
-            <div class="service-status-dl__row">
-              <dt>本机 IP</dt>
-              <dd class="font-mono">{{ localIp }}</dd>
+            <div class="service-status-toolbar">
+              <ToggleButton
+                :model-value="statusRunning"
+                class="manager-service-toggle"
+                :disabled="serviceActionBusy"
+                on-label="运行中"
+                off-label="已停止"
+                on-icon="pi pi-check"
+                off-icon="pi pi-power-off"
+                :aria-label="statusRunning ? '点击停止服务' : '点击启动服务'"
+                @update:model-value="onServiceToggle"
+              />
+              <Button
+                icon="pi pi-refresh"
+                label="刷新状态"
+                outlined
+                severity="secondary"
+                class="manager-toolbar-secondary-btn"
+                :disabled="serviceActionBusy"
+                aria-label="刷新状态"
+                @click="refreshStatus"
+              />
+              <Button
+                icon="pi pi-trash"
+                label="清除缓存"
+                outlined
+                severity="secondary"
+                class="manager-toolbar-secondary-btn"
+                :disabled="serviceActionBusy"
+                aria-label="清除 ZIP 缓存"
+                @click="clearZipCache"
+              />
             </div>
-            <div class="service-status-dl__row">
-              <dt>访问地址</dt>
-              <dd class="service-status-dl__addr">
-                <span class="service-status-dl__addr-text font-mono">{{ serverAddr }}</span>
-                <span class="service-status-dl__addr-actions">
+          </div>
+
+          <div class="service-status-metrics">
+            <div class="service-status-metric">
+              <span class="service-status-metric__label">本机 IP</span>
+              <span class="service-status-metric__value font-mono">{{ localIp }}</span>
+            </div>
+            <div class="service-status-metric service-status-metric--grow">
+              <span class="service-status-metric__label">访问地址</span>
+              <div class="service-status-metric__row">
+                <span class="service-status-metric__value font-mono service-status-metric__addr">{{
+                  serverAddr
+                }}</span>
+                <span class="service-status-metric__actions">
                   <Button
                     icon="pi pi-copy"
                     rounded
@@ -765,46 +810,13 @@ function onPermsStub(): void {
                     @click="openShareUrl"
                   />
                 </span>
-              </dd>
+              </div>
             </div>
-            <div v-if="shareUrl" class="service-status-dl__row service-status-dl__row--share">
-              <dt>分享链接</dt>
-              <dd><code class="service-status-share-code">{{ shareUrl }}</code></dd>
-            </div>
-          </dl>
-          <div class="service-status-toolbar">
-            <!-- 运行中：success 语义；已停止：secondary 轮廓，与下方两个 outlined 按钮同一高度档位 -->
-            <ToggleButton
-              :model-value="statusRunning"
-              class="manager-service-toggle"
-              :disabled="serviceActionBusy"
-              on-label="运行中"
-              off-label="已停止"
-              on-icon="pi pi-check"
-              off-icon="pi pi-power-off"
-              :aria-label="statusRunning ? '点击停止服务' : '点击启动服务'"
-              @update:model-value="onServiceToggle"
-            />
-            <Button
-              icon="pi pi-refresh"
-              label="刷新状态"
-              outlined
-              severity="secondary"
-              class="manager-toolbar-secondary-btn"
-              :disabled="serviceActionBusy"
-              aria-label="刷新状态"
-              @click="refreshStatus"
-            />
-            <Button
-              icon="pi pi-trash"
-              label="清除缓存"
-              outlined
-              severity="secondary"
-              class="manager-toolbar-secondary-btn"
-              :disabled="serviceActionBusy"
-              aria-label="清除 ZIP 缓存"
-              @click="clearZipCache"
-            />
+          </div>
+
+          <div v-if="shareUrl" class="service-status-share">
+            <span class="service-status-share__label">分享链接</span>
+            <code class="service-status-share__code">{{ shareUrl }}</code>
           </div>
         </div>
       </Panel>
