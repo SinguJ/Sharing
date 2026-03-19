@@ -1466,7 +1466,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                 icon="pi pi-trash"
                 label="清理无效挂载点"
                 severity="danger"
-                class="vfs-detail-compact-btn"
+                class="vfs-detail-compact-btn vfs-detail-wide-action-btn"
                 @click="clearExpiredMounts"
               />
             </div>
@@ -1525,7 +1525,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                       value: node.data?.realPath || '',
                       pt: { text: { class: 'vfs-map-tooltip-text' } },
                     }"
-                    class="vfs-detail-map-path font-mono text-sm text-surface-500"
+                    class="vfs-detail-map-path"
                   >
                     {{ node.data?.realPath || '—' }}
                   </span>
@@ -1722,7 +1722,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
           <Button
             icon="pi pi-folder-open"
             v-tooltip.top="'重新选择磁盘路径'"
-            class="vfs-detail-compact-btn"
+            class="vfs-detail-compact-btn vfs-detail-wide-action-btn"
             title="重新选择"
             aria-label="重新选择映射路径"
             @click="browseMountRealPath"

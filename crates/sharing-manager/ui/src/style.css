@@ -461,6 +461,13 @@ body {
   border-radius: var(--p-content-border-radius);
 }
 
+/* 保持两个带文本动作按钮原始宽度，不受统一方形按钮影响 */
+.vfs-detail-wide-action-btn.p-button {
+  width: auto;
+  min-width: auto;
+  padding: 0.25rem 0.6rem;
+}
+
 .vfs-detail-tree-card :deep(.p-card-body) {
   padding-top: 1rem;
 }
@@ -516,6 +523,7 @@ body {
   flex-wrap: wrap;
   gap: 0.25rem;
   min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 }
 
 .vfs-detail-name-cell__text {
@@ -530,6 +538,10 @@ body {
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  color: var(--p-text-muted-color);
+  opacity: 0.72;
+  font-size: 0.78rem;
 }
 
 .vfs-map-tooltip-text {
@@ -539,6 +551,11 @@ body {
 .vfs-detail-lock {
   font-size: 0.75rem;
   opacity: 0.85;
+}
+
+/* 文件树标签字重保持，但字号更小一点 */
+.vfs-detail-name-cell :deep(.p-tag) {
+  font-size: 0.68rem;
 }
 
 /* 根行：无额外框线；选中行描边 */
@@ -608,7 +625,11 @@ body {
 }
 
 .vfs-confirm-dialog :deep(.p-confirmdialog) {
-  width: min(36rem, 94vw);
+  width: min(24rem, 92vw);
+}
+
+.vfs-confirm-dialog :deep(.p-dialog) {
+  width: min(24rem, 92vw);
 }
 
 .manager-dialog :deep(.p-dialog-content) {
