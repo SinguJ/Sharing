@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 主界面 TreeTable「权限」列：仅用图标表示布尔权限，颜色区分允许/禁止，title 为中文说明。
- * 单行排布与右对齐由全局样式 `.main-vfs-perm-icons` 控制（nowrap + 列宽）。
+ * 单行排布与固定槽位由 `.main-vfs-treetable` 上 `--main-vfs-perm-slot` / `--main-vfs-perm-gap` 控制；列宽在 App.vue 的 Column style 中指定。
  */
 import { computed } from 'vue'
 import type { DirPermissions } from '@/types/config'

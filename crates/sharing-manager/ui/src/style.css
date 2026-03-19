@@ -357,7 +357,14 @@ body {
   padding: 0;
 }
 
+/**
+ * 权限列宽度由 App.vue 里 Column 的 style 与 TreeTable 的 table-layout:fixed 决定；
+ * 此处仅保留图标槽位与间距，供格内对齐（与列宽解耦）。
+ */
 .main-vfs-treetable {
+  --main-vfs-perm-slot: 0.9375rem;
+  --main-vfs-perm-gap: 0.125rem;
+
   font-size: 0.875rem;
   line-height: 1.45;
   border: none;
@@ -432,31 +439,49 @@ body {
   color: var(--p-text-muted-color);
 }
 
-/* 权限列：表头与单元格右对齐，与加宽的列宽配合保证八个图标单行排布 */
-.main-vfs-treetable :deep(.p-treetable-thead > tr > th:last-child) {
-  text-align: right;
-}
-
+/* 权限列：右对齐（列宽由 Column style 控制） */
+.main-vfs-treetable :deep(.p-treetable-thead > tr > th:last-child),
 .main-vfs-treetable :deep(.p-treetable-tbody > tr > td:last-child) {
+  box-sizing: border-box;
   text-align: right;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 .main-vfs-treetable :deep(.p-treetable-tbody > tr > td:last-child .main-vfs-perm-icons) {
   justify-content: flex-end;
 }
 
-/* 权限列图标：允许偏亮绿，禁止为暗淡灰 */
+/* 权限列图标：允许偏亮绿，禁止为暗淡灰；宽度随单元格，内容靠右贴齐 */
 .main-vfs-perm-icons {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0.2rem 0.35rem;
+  justify-content: flex-end;
+  gap: var(--main-vfs-perm-gap);
+  width: 100%;
   max-width: 100%;
+  box-sizing: border-box;
+  vertical-align: middle;
 }
 
-.main-vfs-perm-icons__i {
-  font-size: 0.85rem;
+/* 每个权限项固定占位，PrimeIcons 与 SVG 均在格内居中 */
+.main-vfs-perm-icons > .main-vfs-perm-icons__i {
+  box-sizing: border-box;
+  flex: 0 0 var(--main-vfs-perm-slot);
+  width: var(--main-vfs-perm-slot);
+  height: var(--main-vfs-perm-slot);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--main-vfs-perm-slot) * 0.72);
   line-height: 1;
+}
+
+/* SVG 权限图标：在固定槽内按比例缩放（ManagerPermSvg 根节点即 svg） */
+.main-vfs-perm-icons > svg.main-vfs-perm-icons__i.manager-perm-svg {
+  width: calc(var(--main-vfs-perm-slot) * 0.88);
+  height: calc(var(--main-vfs-perm-slot) * 0.88);
 }
 
 .main-vfs-perm-icons__i--on {

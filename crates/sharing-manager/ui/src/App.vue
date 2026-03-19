@@ -1226,13 +1226,15 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
           <TabPanels class="main-vfs-tabpanels">
             <TabPanel v-for="(v, i) in virtualFileSystems" :key="'panel-' + v.id" :value="String(i)">
               <template v-if="mainVfsTabStr === String(i)">
+                <!-- 列宽在 Column 上直接指定；table-layout:fixed 避免权限列被表格算法撑出大块留白 -->
                 <TreeTable
                   v-if="mainVfsTableNodes.length"
                   :value="mainVfsTableNodes"
                   v-model:expanded-keys="mainVfsExpandedKeys"
                   class="main-vfs-treetable w-full"
+                  table-style="width: 100%; table-layout: fixed"
                 >
-                  <Column header="名称" expander>
+                  <Column header="名称" expander style="width: 35%">
                     <template #body="{ node }">
                       <span
                         class="main-vfs-name-cell"
@@ -1269,7 +1271,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                       </span>
                     </template>
                   </Column>
-                  <Column header="映射">
+                  <Column header="映射" style="width: calc(65% - 9.5rem)">
                     <template #body="{ node }">
                       <span
                         v-if="node.data?.domainType === 'dir' || node.data?.domainType === 'file'"
@@ -1281,8 +1283,7 @@ function onDetailTreeNativeDblClick(e: MouseEvent): void {
                   </Column>
                   <Column
                     header="权限"
-                    header-style="width: 20rem; min-width: 20rem"
-                    body-style="width: 20rem; min-width: 20rem"
+                    style="width: 9.5rem; min-width: 9.5rem; max-width: 9.5rem"
                   >
                     <template #body="{ node }">
                       <MainVfsPermissionIcons
