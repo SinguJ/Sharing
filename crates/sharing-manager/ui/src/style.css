@@ -184,6 +184,35 @@ body {
   margin-bottom: 1rem;
 }
 
+/* 设置 / VFS 详情：顶栏返回与内容同一行，主按钮不抢标题空间 */
+.manager-page-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  min-width: 0;
+}
+
+.manager-page-header__back {
+  flex-shrink: 0;
+}
+
+.manager-page-header__text {
+  min-width: 0;
+  flex: 1;
+}
+
+.manager-page-header__text--grow {
+  flex: 1;
+}
+
+.manager-page-header__title {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.25;
+  font-weight: 600;
+}
+
 .manager-subtitle {
   margin: 0.25rem 0 0;
   opacity: 0.75;

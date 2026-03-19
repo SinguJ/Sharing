@@ -1021,12 +1021,21 @@ function onPermsStub(): void {
 
     <!-- 设置 -->
     <div v-show="currentView === 'settings'">
-      <Toolbar class="manager-header">
-        <template #start>
-          <Button label="← 返回" text @click="backFromSettings" />
-          <h1 style="margin: 0.5rem 0 0">设置</h1>
-        </template>
-      </Toolbar>
+      <!-- 单行顶栏：圆形返回 + 标题，避免竖排挤压 -->
+      <header class="manager-page-header" aria-label="设置页顶栏">
+        <Button
+          icon="pi pi-arrow-left"
+          rounded
+          outlined
+          severity="secondary"
+          class="manager-page-header__back"
+          aria-label="返回"
+          @click="backFromSettings"
+        />
+        <div class="manager-page-header__text">
+          <h1 class="manager-page-header__title">设置</h1>
+        </div>
+      </header>
 
       <div class="settings-layout">
         <div class="settings-nav-wrap">
@@ -1163,18 +1172,36 @@ function onPermsStub(): void {
     <!-- VFS 详情 -->
     <div v-show="currentView === 'vfsDetail'">
       <template v-if="treeForDetail">
-      <Toolbar class="manager-header">
-        <template #start>
-          <div class="flex flex-column gap-2" style="flex: 1; min-width: 0">
-            <Button label="← 返回" text @click="closeVfsDetail" />
-            <div class="flex align-items-center gap-2 flex-wrap">
-              <span class="font-mono text-sm">{{ vfsDetailTitle }}</span>
-              <InputText v-model="vfsDetailNameModel" class="flex-1" style="min-width: 12rem" @blur="onVfsDetailNameBlur" />
-              <Button icon="pi pi-trash" text rounded severity="secondary" title="移除已过期挂载" @click="clearExpiredMounts" />
-            </div>
+      <header class="manager-page-header" aria-label="虚拟文件系统详情顶栏">
+        <Button
+          icon="pi pi-arrow-left"
+          rounded
+          outlined
+          severity="secondary"
+          class="manager-page-header__back"
+          aria-label="返回"
+          @click="closeVfsDetail"
+        />
+        <div class="manager-page-header__text manager-page-header__text--grow">
+          <div class="flex align-items-center gap-2 flex-wrap w-full">
+            <span class="font-mono text-sm">{{ vfsDetailTitle }}</span>
+            <InputText
+              v-model="vfsDetailNameModel"
+              class="flex-1"
+              style="min-width: 12rem"
+              @blur="onVfsDetailNameBlur"
+            />
+            <Button
+              icon="pi pi-trash"
+              text
+              rounded
+              severity="secondary"
+              title="移除已过期挂载"
+              @click="clearExpiredMounts"
+            />
           </div>
-        </template>
-      </Toolbar>
+        </div>
+      </header>
 
       <Card>
         <template #title>文件树</template>
