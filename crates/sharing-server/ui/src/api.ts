@@ -31,6 +31,43 @@ async function readHttpErrorMessage(res: Response): Promise<string> {
   return text
 }
 
+/**
+ * 统一处理 HTTP 403：只读一次正文。
+ *
+ * 若先 `json()` 再 `readHttpErrorMessage`（内部 `text()`），会触发
+ * 「Failed to execute 'text' on 'Response': body stream already read」。
+ */
+async function throwIf403Handled(res: Response): Promise<void> {
+  if (res.status !== 403) return
+  const text = (await res.text()).trim()
+  let parsed: {
+    require_code?: boolean
+    protected_mount_paths?: string[]
+    error?: unknown
+    message?: unknown
+  } = {}
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as typeof parsed
+    } catch {
+      /* 非 JSON，parsed 保持空 */
+    }
+  }
+  if (parsed.require_code) {
+    const err = new Error('ACCESS_CODE_REQUIRED') as Error & {
+      protectedMountPaths?: string[]
+    }
+    err.protectedMountPaths = Array.isArray(parsed.protected_mount_paths)
+      ? parsed.protected_mount_paths
+      : undefined
+    throw err
+  }
+  const fromJson =
+    (typeof parsed.error === 'string' && parsed.error) ||
+    (typeof parsed.message === 'string' && parsed.message)
+  throw new Error(fromJson || text || '请求失败（403）')
+}
+
 export interface RootInfo {
   id: string
   name?: string
@@ -238,19 +275,7 @@ export async function fetchItems(
       headers: { ...accessHeaders },
     }
   )
-  if (res.status === 403) {
-    const body = (await res.json().catch(() => ({}))) as {
-      require_code?: boolean
-      protected_mount_paths?: string[]
-    }
-    if (body.require_code) {
-      const err = new Error('ACCESS_CODE_REQUIRED') as Error & {
-        protectedMountPaths?: string[]
-      }
-      err.protectedMountPaths = body.protected_mount_paths
-      throw err
-    }
-  }
+  await throwIf403Handled(res)
   if (!res.ok) throw new Error(await readHttpErrorMessage(res))
   return res.json()
 }
@@ -322,19 +347,7 @@ export async function fetchItemsPreview(
     credentials: 'include',
     headers: { ...accessHeaders },
   })
-  if (res.status === 403) {
-    const body = (await res.json().catch(() => ({}))) as {
-      require_code?: boolean
-      protected_mount_paths?: string[]
-    }
-    if (body.require_code) {
-      const err = new Error('ACCESS_CODE_REQUIRED') as Error & {
-        protectedMountPaths?: string[]
-      }
-      err.protectedMountPaths = body.protected_mount_paths
-      throw err
-    }
-  }
+  await throwIf403Handled(res)
   if (!res.ok) throw new Error(await readHttpErrorMessage(res))
   const blob = await res.blob()
   const rawCt = res.headers.get('content-type')?.trim() || 'application/octet-stream'
@@ -577,19 +590,7 @@ export async function fetchSearch(
     credentials: 'include',
     headers: { ...accessHeaders },
   })
-  if (res.status === 403) {
-    const body = (await res.json().catch(() => ({}))) as {
-      require_code?: boolean
-      protected_mount_paths?: string[]
-    }
-    if (body.require_code) {
-      const err = new Error('ACCESS_CODE_REQUIRED') as Error & {
-        protectedMountPaths?: string[]
-      }
-      err.protectedMountPaths = body.protected_mount_paths
-      throw err
-    }
-  }
+  await throwIf403Handled(res)
   if (!res.ok) throw new Error(await readHttpErrorMessage(res))
   const data = (await res.json()) as { entries?: DirEntry[] }
   const entries = (data.entries ?? []).map((e) => ({
