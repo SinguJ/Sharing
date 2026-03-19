@@ -108,8 +108,9 @@
       <div v-if="loading" class="loading">
         <ProgressSpinner />
       </div>
-      <div v-else-if="error" class="error">
-        {{ error }}
+      <div v-else-if="error" class="error" role="alert">
+        <i class="pi pi-exclamation-circle error-icon" aria-hidden="true" />
+        <p class="error-text">{{ error }}</p>
       </div>
       <div v-else class="file-list">
         <!-- 空目录提示 -->
@@ -744,9 +745,42 @@ onMounted(async () => {
   align-items: center;
 }
 
+/* 错误态：独立提示块，避免整段 JSON/长文案贴在白底上难以辨认 */
 .error {
-  padding: 1.5rem 1.25rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 1rem 1.25rem 1.25rem;
+  padding: 1rem 1.1rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--p-red-500) 32%, transparent);
+  background: color-mix(in srgb, var(--p-red-500) 10%, var(--p-surface-0));
+  color: var(--p-red-600);
+}
+
+.error-icon {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+  font-size: 1.25rem;
   color: var(--p-red-500);
+}
+
+.error-text {
+  margin: 0;
+  line-height: 1.5;
+  font-size: 0.95rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .error {
+    background: color-mix(in srgb, var(--p-red-500) 14%, var(--p-surface-900));
+    color: var(--p-red-300);
+    border-color: color-mix(in srgb, var(--p-red-400) 35%, transparent);
+  }
+
+  .error-icon {
+    color: var(--p-red-400);
+  }
 }
 
 .file-list {

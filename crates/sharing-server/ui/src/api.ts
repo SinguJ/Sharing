@@ -14,6 +14,23 @@ import {
   buildXAccessCodeHeader,
 } from './accessCodeEncrypt'
 
+/**
+ * 解析失败响应体为可读文案：优先 JSON 字段 `error` / `message`，否则退回纯文本
+ * （后端常返回 `{"error":"路径不存在"}`，不能直接塞进 Error 整段 JSON）
+ */
+async function readHttpErrorMessage(res: Response): Promise<string> {
+  const text = (await res.text()).trim()
+  if (!text) return `请求失败（${res.status}）`
+  try {
+    const j = JSON.parse(text) as { error?: unknown; message?: unknown }
+    if (typeof j.error === 'string' && j.error.length > 0) return j.error
+    if (typeof j.message === 'string' && j.message.length > 0) return j.message
+  } catch {
+    /* 非 JSON，使用正文 */
+  }
+  return text
+}
+
 export interface RootInfo {
   id: string
   name?: string
@@ -181,7 +198,7 @@ export async function fetchItems(
       throw err
     }
   }
-  if (!res.ok) throw new Error(await res.text())
+  if (!res.ok) throw new Error(await readHttpErrorMessage(res))
   return res.json()
 }
 
@@ -425,7 +442,7 @@ export async function fetchSearch(
       throw err
     }
   }
-  if (!res.ok) throw new Error(await res.text())
+  if (!res.ok) throw new Error(await readHttpErrorMessage(res))
   const data = (await res.json()) as { entries?: DirEntry[] }
   const entries = (data.entries ?? []).map((e) => ({
     ...e,
