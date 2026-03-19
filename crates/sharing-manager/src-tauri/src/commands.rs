@@ -114,26 +114,35 @@ pub fn get_local_ip() -> Result<String, String> {
         .map_err(|e| format!("获取本机 IP 失败: {}", e))
 }
 
-/// 统一挂载目标选择：先打开文件夹选择；用户取消后再打开文件选择。
+/// 仅打开系统文件夹选择器（「挂载目录」入口）
 ///
-/// Windows 等平台无法在单一系统对话框内同时选文件与目录，故采用「文件夹 → 取消 → 文件」串联，
-/// 界面侧只暴露一个「挂载」入口。返回 `{ path, is_file }`，两步均取消则 `null`。
+/// 返回 `{ path, is_file: false }`，取消则 `null`。
 #[tauri::command]
-pub async fn open_mount_target_dialog(
+pub async fn open_mount_folder_dialog(
     app: tauri::AppHandle,
 ) -> Result<Option<serde_json::Value>, String> {
     use tauri_plugin_dialog::DialogExt;
     let folder = app
         .dialog()
         .file()
-        .set_title("选择要挂载的文件夹（若需挂载单个文件请先取消）")
+        .set_title("选择要挂载的文件夹")
         .blocking_pick_folder();
-    if let Some(p) = folder {
-        return Ok(Some(serde_json::json!({
+    Ok(folder.map(|p| {
+        serde_json::json!({
             "path": p.to_string(),
             "is_file": false
-        })));
-    }
+        })
+    }))
+}
+
+/// 仅打开系统文件选择器（「挂载文件」入口）
+///
+/// 返回 `{ path, is_file: true }`，取消则 `null`。
+#[tauri::command]
+pub async fn open_mount_file_dialog(
+    app: tauri::AppHandle,
+) -> Result<Option<serde_json::Value>, String> {
+    use tauri_plugin_dialog::DialogExt;
     let file = app
         .dialog()
         .file()

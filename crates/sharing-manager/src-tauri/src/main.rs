@@ -22,7 +22,8 @@ fn main() {
             sharing_manager::stop_server,
             sharing_manager::get_server_status,
             sharing_manager::get_local_ip,
-            sharing_manager::open_mount_target_dialog,
+            sharing_manager::open_mount_folder_dialog,
+            sharing_manager::open_mount_file_dialog,
             sharing_manager::clear_zip_cache,
             sharing_manager::build_index,
         ])
