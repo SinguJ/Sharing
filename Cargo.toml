@@ -1,8 +1,12 @@
 # Sharing - 局域网文件共享软件
 # Workspace 根配置
+#
+# cargo run / cargo build 默认启动管理端（GUI）
+# cargo run -p sharing-server / cargo build -p sharing-server 仅运行 HTTP 服务（调试用）
 
 [workspace]
 resolver = "2"
+default-members = ["crates/sharing-manager/src-tauri"]
 members = [
     "crates/sharing-core",
     "crates/sharing-server",

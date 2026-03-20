@@ -1,0 +1,36 @@
+# cargo-deny 配置文件
+# 用于依赖许可证、漏洞、重复包等检查
+# 参考: https://embarkstudios.github.io/cargo-deny/
+
+[advisories]
+# 漏洞数据库相关配置
+db-path = "~/.cargo/advisory-db"
+db-urls = ["https://github.com/RustSec/advisory-db"]
+version = 2
+# 忽略 unmaintained：gtk-rs、fxhash、unic-* 等为 Tauri 传递依赖，无法直接升级
+unmaintained = "none"
+
+[licenses]
+# 显式允许的许可证（SPDX 标识符）
+# 常见 OSS 许可证，覆盖 Tauri 等依赖链
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "MIT",
+    "0BSD",
+    "Unlicense",
+    "ISC",
+    "MPL-2.0",       # Mozilla Public License（Tauri  transitive deps）
+    "Zlib",          # zlib/libpng license
+    "Unicode-3.0",   # Unicode 许可证（icu、unicode 相关）
+]
+# 许可证文本置信度阈值 (0.0-1.0)
+confidence-threshold = 0.8
+
+[bans]
+# 禁止的 crate（留空表示不禁止任何 crate）
+deny = []
+# 允许多版本共存（base64、bitflags 等由不同依赖引入，属正常情况）
+multiple-versions = "allow"
