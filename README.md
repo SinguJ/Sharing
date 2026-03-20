@@ -17,9 +17,7 @@
 ## 快速开始
 
 ```bash
-# 管理端 GUI（workspace 默认）：先构建前端，再启动 Tauri（cargo run 不会自动起 Vite）
-npm --prefix crates/sharing-manager/ui ci
-npm --prefix crates/sharing-manager/ui run build
+# 管理端 GUI（workspace 默认）：`src-tauri/build.rs` 会在 debug 下检测 ui 变更、release 下始终重装并构建前端
 cargo run
 
 # 管理端 + Vue 热重载（需已安装 tauri-cli，如 cargo install tauri-cli）

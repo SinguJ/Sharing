@@ -9,11 +9,9 @@
 ## 日常怎么跑？
 
 1. **与 README 一致：`cargo run`（workspace 默认）**  
-   先构建管理端前端，再启动桌面端：
+   `build.rs` 会在调用 `tauri_build` 前处理前端：**debug** 下若 `../ui/dist` 落后于源码/锁文件则执行 `npm ci` + `npm run build`；**release** 下只要构建脚本执行就会完整跑一遍 npm。一般无需再手动 `npm run build`。
 
    ```bash
-   npm --prefix crates/sharing-manager/ui ci
-   npm --prefix crates/sharing-manager/ui run build
    cargo run
    ```
 
