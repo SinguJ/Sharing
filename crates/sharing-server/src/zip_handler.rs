@@ -1,6 +1,7 @@
 //! 目录打包下载：将目录压缩为 ZIP 并以**流式**传输
 //!
 //! - **缓存命中**：直接从磁盘缓存文件 `ReaderStream` 输出，不占用整包内存。
+//! - **缓存位置**：落在**系统临时目录**（`std::env::temp_dir()/Sharing/zip`），便于系统在空间紧张或清理策略下自动回收；管理端仍可调用 [`clear_zip_cache`] 手动清空。
 //! - **未缓存**：用 `async_zip` 边压缩边写入「磁盘临时文件 + HTTP 通道」（Tee），客户端实时收流；
 //!   完成后若体积 < 阈值则 `rename` 为缓存，否则删除临时文件。
 //!
@@ -39,13 +40,9 @@ pub struct ZipQuery {
     pub code: Option<String>,
 }
 
-/// 获取 ZIP 缓存目录
+/// 获取 ZIP 缓存目录：固定放在系统临时目录下，由操作系统在适当时机清理（与用户配置目录 `dirs::cache_dir` 区分，避免长期占用「应用缓存」位）
 fn zip_cache_dir() -> PathBuf {
-    dirs::cache_dir()
-        .or_else(|| Some(std::env::temp_dir()))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("Sharing")
-        .join("zip")
+    std::env::temp_dir().join("Sharing").join("zip")
 }
 
 /// 生成缓存文件名（root+path 的简单哈希）
@@ -454,7 +451,7 @@ async fn serve_zip_impl(
     res
 }
 
-/// 清除 ZIP 缓存（供管理端调用）
+/// 清除 ZIP 缓存（供管理端调用；与系统自动清理临时目录互补，不冲突）
 pub fn clear_zip_cache() -> std::io::Result<()> {
     let cache_dir = zip_cache_dir();
     if cache_dir.exists() {
