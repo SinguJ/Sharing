@@ -387,6 +387,178 @@ export async function fetchItemsContentBlob(
 }
 
 /**
+ * 向后端申请一次性 `grant`（须已携带与列表相同的鉴权头），用于无法在 `<a href>` 上带 `X-Access-Code` 时的原生下载 URL
+ */
+async function mintItemsContentDownloadGrant(
+  root: string,
+  path: string,
+  codeFromPrompt?: string | null,
+  protectedFrom403?: string[] | null
+): Promise<string> {
+  const accessHeaders = await buildAccessHeaders(
+    root,
+    path,
+    codeFromPrompt,
+    protectedFrom403
+  )
+  const res = await fetch(
+    `/api/roots/${encodeURIComponent(root)}/items/content-grant`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...accessHeaders,
+      },
+      body: JSON.stringify({ path }),
+    }
+  )
+  await throwIf403Handled(res)
+  if (!res.ok) {
+    throw new Error(await readHttpErrorMessage(res))
+  }
+  const j = (await res.json()) as { grant?: string }
+  if (!j.grant || typeof j.grant !== 'string') {
+    throw new Error('服务端未返回 grant')
+  }
+  return j.grant
+}
+
+/**
+ * 同源触发浏览器原生下载（chunked 写盘，不经 JS 整包 Blob）
+ */
+function triggerNativeContentDownload(
+  pathAndQuery: string,
+  filename: string
+): void {
+  const url = new URL(pathAndQuery, window.location.origin).href
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.rel = 'noopener noreferrer'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
+/**
+ * GET items/content：目录 ZIP / 单文件等二进制下载
+ *
+ * 策略（尽量真流式、少占内存）：
+ * 1. **无需 `X-Access-Code`**：直接 `<a download>` 同源 URL，由浏览器原生管线拉流。
+ * 2. **需要加密头且处于安全上下文**：`showSaveFilePicker` → `fetch` → `pipeTo`（先选保存路径再写）。
+ * 3. **需要加密头但无 File System Access**（如局域网 HTTP、Firefox）：`POST content-grant` 换 `grant` 再 `<a download>`。
+ * 4. 以上皆不可时的最后手段：`fetchItemsContentBlob`（整包缓冲）。
+ */
+export async function downloadItemsContentViaStream(
+  root: string,
+  path: string,
+  suggestedFilename: string,
+  codeFromPrompt?: string | null,
+  protectedFrom403?: string[] | null
+): Promise<void> {
+  const accessHeaders = await buildAccessHeaders(
+    root,
+    path,
+    codeFromPrompt,
+    protectedFrom403
+  )
+  const params = new URLSearchParams({ path })
+  const relContent = `/api/roots/${encodeURIComponent(root)}/items/content?${params.toString()}`
+
+  if (Object.keys(accessHeaders).length === 0) {
+    triggerNativeContentDownload(relContent, suggestedFilename)
+    return
+  }
+
+  const w = window as Window & {
+    showSaveFilePicker?: (options?: {
+      suggestedName?: string
+      types?: Array<{ description: string; accept: Record<string, string[]> }>
+    }) => Promise<FileSystemFileHandle>
+  }
+
+  const pickFs = w.showSaveFilePicker
+  if (
+    typeof window !== 'undefined' &&
+    window.isSecureContext === true &&
+    typeof pickFs === 'function'
+  ) {
+    let handle: FileSystemFileHandle
+    try {
+      handle = await pickFs({
+        suggestedName: suggestedFilename,
+        types: [
+          {
+            description: 'ZIP 归档',
+            accept: { 'application/zip': ['.zip'] },
+          },
+        ],
+      })
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return
+      throw e
+    }
+
+    const url = relContent
+    const writable = await handle.createWritable()
+
+    let res: Response
+    try {
+      res = await fetch(url, {
+        credentials: 'include',
+        headers: { ...accessHeaders },
+      })
+    } catch (e) {
+      await writable.abort().catch(() => {})
+      throw e
+    }
+
+    try {
+      await throwIf403Handled(res)
+      if (!res.ok) {
+        await writable.abort().catch(() => {})
+        throw new Error(await readHttpErrorMessage(res))
+      }
+      if (!res.body) {
+        await writable.abort().catch(() => {})
+        throw new Error('响应无 body，无法流式写入')
+      }
+      await res.body.pipeTo(writable)
+    } catch (e) {
+      await writable.abort().catch(() => {})
+      throw e
+    }
+    return
+  }
+
+  try {
+    const grant = await mintItemsContentDownloadGrant(
+      root,
+      path,
+      codeFromPrompt,
+      protectedFrom403
+    )
+    const withGrant = `${relContent}&grant=${encodeURIComponent(grant)}`
+    triggerNativeContentDownload(withGrant, suggestedFilename)
+  } catch {
+    // grant 失败（网络等）时最后退回整包 Blob，避免完全无法下载
+    const blob = await fetchItemsContentBlob(
+      root,
+      path,
+      codeFromPrompt,
+      protectedFrom403
+    )
+    const u = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = u
+    a.download = suggestedFilename
+    a.click()
+    URL.revokeObjectURL(u)
+  }
+}
+
+/**
  * POST /api/roots/:root/items - 单文件上传
  * Query: path, overwrite?；Body: multipart file
  */

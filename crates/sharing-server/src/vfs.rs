@@ -362,9 +362,8 @@ pub fn collect_protected_mount_paths(
         .filter_map(|m| {
             let mp = normalize_virtual_path(&m.virtual_path);
             let mp_base = mp.trim_end_matches('/');
-            let path_under_mount = mp == "/"
-                || path_norm == mp
-                || path_norm.starts_with(&format!("{}/", mp_base));
+            let path_under_mount =
+                mp == "/" || path_norm == mp || path_norm.starts_with(&format!("{}/", mp_base));
             path_under_mount.then_some((mp.len(), mp))
         })
         .collect();
@@ -377,11 +376,7 @@ pub fn collect_protected_mount_paths(
 /// 与加密校验 `get_required_codes` 使用的**挂载虚拟路径序列**一致（含 VFS 级访问码对应的 `"/"` 门）
 ///
 /// 顺序：若有 VFS 级访问码且列表中尚无 `"/"`，则 `"/"` 插在最前；其余为 `collect_protected_mount_paths` 的浅→深顺序。
-pub fn collect_access_gate_paths(
-    config: &Config,
-    root: &str,
-    path: &str,
-) -> Option<Vec<String>> {
+pub fn collect_access_gate_paths(config: &Config, root: &str, path: &str) -> Option<Vec<String>> {
     let vfs = get_vfs(config, root)?;
     let mut gates = collect_protected_mount_paths(config, root, path)?;
     if vfs.access_code.is_some() && !gates.iter().any(|p| p == "/") {

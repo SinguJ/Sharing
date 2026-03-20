@@ -347,22 +347,42 @@ fn spawn_streaming_zip_job(
     });
 }
 
-/// 目录 ZIP 下载 API
+/// 目录 ZIP 下载 API（常规路径：校验访问码 / 加密头）
 pub async fn serve_zip(
     State(state): State<ServerState>,
     headers: HeaderMap,
     Query(query): Query<ZipQuery>,
 ) -> Response {
-    if let Err(resp) = check_access_code(
-        &state,
-        &query.root,
-        &query.path,
-        &headers,
-        query.code.as_ref(),
-    ) {
-        return *resp;
+    serve_zip_impl(&state, &headers, &query, false).await
+}
+
+/// 在 `items` 已用一次性 `grant` 完成鉴权后调用，避免重复 `check_access_code`（否则目录流会 403）
+pub async fn serve_zip_trusted(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Query(query): Query<ZipQuery>,
+) -> Response {
+    serve_zip_impl(&state, &headers, &query, true).await
+}
+
+async fn serve_zip_impl(
+    state: &ServerState,
+    headers: &HeaderMap,
+    query: &ZipQuery,
+    skip_access_check: bool,
+) -> Response {
+    if !skip_access_check {
+        if let Err(resp) = check_access_code(
+            state,
+            &query.root,
+            &query.path,
+            headers,
+            query.code.as_ref(),
+        ) {
+            return *resp;
+        }
     }
-    let (full_path, perms) = match resolve_root_path(&state, &query.root, &query.path) {
+    let (full_path, perms) = match resolve_root_path(state, &query.root, &query.path) {
         Some(p) => p,
         None => {
             return (

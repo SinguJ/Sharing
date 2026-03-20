@@ -10,14 +10,30 @@ use axum::{
 };
 use serde::Deserialize;
 use sharing_core::{Config, DirPermissions};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
+use tokio::sync::Mutex;
 
 use crate::access::forbidden_access_json;
 use crate::vfs::{self, get_vfs, mount_expired, resolve_path};
+
+/// 一次性内容下载凭证：短时有效，校验成功后从 map 移除（防重放）
+///
+/// 用于无法在 `<a href>` 请求中携带 `X-Access-Code` 时，仍让浏览器走原生下载管线（chunked 写盘）。
+#[derive(Debug)]
+pub struct ContentDownloadGrant {
+    /// 与 `normalize_path` 结果一致（通常以 `/` 开头）
+    pub normalized_vpath: String,
+    pub created_at: Instant,
+}
 
 /// 服务状态
 #[derive(Clone)]
 pub struct ServerState {
     pub config: Config,
+    /// `grant` 查询参数 → 凭证（内存态，进程重启即失效）
+    pub content_download_grants: Arc<Mutex<HashMap<String, ContentDownloadGrant>>>,
 }
 
 /// 共享根目录信息
@@ -43,8 +59,7 @@ pub async fn get_protected_mounts(
         .as_deref()
         .map(normalize_mount_path)
         .unwrap_or_else(|| "/".to_string());
-    let protected =
-        vfs::collect_access_gate_paths(&state.config, &root, &path).unwrap_or_default();
+    let protected = vfs::collect_access_gate_paths(&state.config, &root, &path).unwrap_or_default();
     axum::Json(serde_json::json!({ "protected_mount_paths": protected }))
 }
 
@@ -142,8 +157,8 @@ pub fn check_access_code(
     let required = match get_required_access_code(state, root, path) {
         None => {
             // 无 Cookie/明文码时：若该路径需要加密门链，先只提示第一道门（与 verify_access_encrypted 一致）
-            let gates = vfs::collect_access_gate_paths(&state.config, root, path)
-                .unwrap_or_default();
+            let gates =
+                vfs::collect_access_gate_paths(&state.config, root, path).unwrap_or_default();
             if !gates.is_empty() {
                 return Err(Box::new(forbidden_access_json(vec![gates[0].clone()])));
             }
@@ -157,8 +172,7 @@ pub fn check_access_code(
             return Ok(());
         }
     }
-    let protected =
-        vfs::collect_access_gate_paths(&state.config, root, path).unwrap_or_default();
+    let protected = vfs::collect_access_gate_paths(&state.config, root, path).unwrap_or_default();
     Err(Box::new(forbidden_access_json(protected)))
 }
 

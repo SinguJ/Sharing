@@ -372,7 +372,7 @@ import {
   postUpload,
   postExtractZip,
   fetchSearch,
-  fetchItemsContentBlob,
+  downloadItemsContentViaStream,
   getMountAccessCodesMap,
   mergeMountAccessCodes,
 } from '../api'
@@ -899,18 +899,13 @@ async function downloadDirectoryZip(data: DirEntry) {
   if (!er) return
   zipBusyPath.value = data.path
   try {
-    const blob = await fetchItemsContentBlob(
+    await downloadItemsContentViaStream(
       er,
       data.path,
+      `${data.name}.zip`,
       undefined,
       lastProtectedPaths.value ?? undefined
     )
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${data.name}.zip`
-    a.click()
-    URL.revokeObjectURL(url)
   } catch (e) {
     alert(e instanceof Error ? e.message : String(e))
   } finally {

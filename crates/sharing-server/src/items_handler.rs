@@ -5,15 +5,16 @@
 
 use axum::{
     body::{self, Body},
-    extract::{FromRequest, Multipart, Path, Query, Request, State},
+    extract::{FromRequest, Json, Multipart, Path, Query, Request, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 use std::path::Path as StdPath;
+use std::time::{Duration, Instant};
 use tokio_util::io::ReaderStream;
 
-use crate::handlers::{check_access_code, resolve_root_path, ServerState};
+use crate::handlers::{check_access_code, resolve_root_path, ContentDownloadGrant, ServerState};
 use crate::vfs::{
     collect_access_gate_paths, is_virtual_dir, list_dir as vfs_list_dir, resolve_path,
 };
@@ -26,7 +27,18 @@ pub const X_PREVIEW_STRATEGY: &str = "X-Preview-Strategy";
 #[derive(Debug, Deserialize)]
 pub struct ItemsQuery {
     pub path: Option<String>,
+    /// 一次性下载凭证（与 `POST .../content-grant` 配套，用于原生超链流式下载）
+    pub grant: Option<String>,
 }
+
+/// POST `content-grant` 请求体：要下载的虚拟路径（目录则打包 ZIP）
+#[derive(Debug, Deserialize)]
+pub struct ContentGrantBody {
+    pub path: String,
+}
+
+/// 下载凭证有效期（与 `get_items_content` 校验一致）
+const CONTENT_GRANT_TTL: Duration = Duration::from_secs(120);
 
 /// GET `/items/preview` 专用查询：`path` 与可选 `mode`（默认直通字节流）
 #[derive(Debug, Deserialize)]
@@ -731,6 +743,49 @@ pub async fn delete_items(
     }
 }
 
+/// POST /api/roots/{root}/items/content-grant — 换取短时 `grant`（经鉴权头校验后写入内存，单次消费）
+pub async fn post_content_grant(
+    State(state): State<ServerState>,
+    Path(root): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<ContentGrantBody>,
+) -> Response {
+    let path = normalize_path(&body.path);
+    if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
+        return *resp;
+    }
+    let (full_path, perms) = match resolve_root_path(&state, &root, &path) {
+        Some(p) => p,
+        None => return json_err(StatusCode::NOT_FOUND, "路径不存在"),
+    };
+    if !full_path.exists() {
+        return json_err(StatusCode::NOT_FOUND, "路径不存在");
+    }
+    if full_path.is_dir() {
+        if !perms.dir_download {
+            return json_err(StatusCode::FORBIDDEN, "无目录打包下载权限");
+        }
+    } else if !perms.download {
+        return json_err(StatusCode::FORBIDDEN, "无下载权限");
+    }
+
+    let token = uuid::Uuid::new_v4().to_string();
+    let grant = ContentDownloadGrant {
+        normalized_vpath: path.clone(),
+        created_at: Instant::now(),
+    };
+    state
+        .content_download_grants
+        .lock()
+        .await
+        .insert(token.clone(), grant);
+    (
+        StatusCode::OK,
+        axum::Json(serde_json::json!({ "grant": token })),
+    )
+        .into_response()
+}
+
 /// GET /api/roots/{root}/items/content - 下载（文件流式或目录 ZIP）
 pub async fn get_items_content(
     State(state): State<ServerState>,
@@ -739,8 +794,32 @@ pub async fn get_items_content(
     Query(query): Query<ItemsQuery>,
 ) -> Response {
     let path = normalize_path(&query.path.unwrap_or_default());
-    if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
-        return *resp;
+
+    let grant_ok = if let Some(raw) = query.grant.as_ref() {
+        let g = raw.trim();
+        if g.is_empty() {
+            false
+        } else {
+            let mut map = state.content_download_grants.lock().await;
+            match map.get(g) {
+                Some(entry)
+                    if entry.created_at.elapsed() <= CONTENT_GRANT_TTL
+                        && entry.normalized_vpath == path =>
+                {
+                    map.remove(g);
+                    true
+                }
+                _ => false,
+            }
+        }
+    } else {
+        false
+    };
+
+    if !grant_ok {
+        if let Err(resp) = check_access_code(&state, &root, &path, &headers, None) {
+            return *resp;
+        }
     }
 
     let (full_path, perms) = match resolve_root_path(&state, &root, &path) {
@@ -761,7 +840,11 @@ pub async fn get_items_content(
             path: path.clone(),
             code: None,
         };
-        return zip_handler::serve_zip(State(state), headers, Query(zip_query)).await;
+        return if grant_ok {
+            zip_handler::serve_zip_trusted(State(state), headers, Query(zip_query)).await
+        } else {
+            zip_handler::serve_zip(State(state), headers, Query(zip_query)).await
+        };
     }
 
     if !perms.download {

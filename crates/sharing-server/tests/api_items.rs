@@ -606,6 +606,40 @@ async fn get_items_content_forbidden_when_download_disabled() {
     assert_eq!(status, 403);
 }
 
+/// POST content-grant + GET content?grant=：目录 ZIP 仍可下载（模拟无 FilePicker 时的原生超链流）
+#[tokio::test]
+async fn get_items_content_directory_zip_via_one_shot_grant() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_file_under(&tmp, "data/sub/f.txt", b"1");
+    let vfs = single_mount_vfs(&tmp, "/", "data", perms_all_file_ops(), None);
+    let app = router(config_with_vfs(vfs));
+    let grant_uri = format!("/api/roots/{}/items/content-grant", TEST_ROOT_ID);
+    let body = serde_json::json!({ "path": "/sub" }).to_string();
+    let (st, bytes, _) = oneshot_request(
+        app.clone(),
+        Method::POST,
+        &grant_uri,
+        &[("content-type", "application/json")],
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(st, 200);
+    let v = body_json(&bytes);
+    let grant = v["grant"].as_str().expect("grant 字段");
+    let dl = format!(
+        "/api/roots/{}/items/content?path=/sub&grant={}",
+        TEST_ROOT_ID, grant
+    );
+    let (st2, zip_bytes, headers) =
+        oneshot_request(app, Method::GET, &dl, &[], Body::empty()).await;
+    assert_eq!(st2, 200);
+    assert_eq!(&zip_bytes[..2], b"PK");
+    assert_eq!(
+        headers.get("Content-Type").and_then(|h| h.to_str().ok()),
+        Some("application/zip")
+    );
+}
+
 /// GET content：目录 → ZIP（魔数 PK）
 #[tokio::test]
 async fn get_items_content_directory_returns_zip() {

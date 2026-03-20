@@ -193,7 +193,10 @@ fn forbidden_access_first_gate(required: &[(String, String)]) -> Response {
 }
 
 /// 已验证前缀 token，仍缺后续门：只返回**尚未满足的挂载路径**（下一道门起）
-fn forbidden_access_next_gates(required: &[(String, String)], satisfied_prefix_len: usize) -> Response {
+fn forbidden_access_next_gates(
+    required: &[(String, String)],
+    satisfied_prefix_len: usize,
+) -> Response {
     let pm: Vec<String> = required[satisfied_prefix_len..]
         .iter()
         .map(|(_, p)| p.clone())
@@ -350,21 +353,15 @@ pub fn verify_access_patch(
     }
     for (ct, nc) in &tokens_to {
         if !all_nonces.insert(nc.clone()) {
-            return Err(Box::new(forbidden_access_full_chain(
-                config, root, to_path,
-            )));
+            return Err(Box::new(forbidden_access_full_chain(config, root, to_path)));
         }
         if NONCE_CACHE.check_and_insert(nc).is_err() {
-            return Err(Box::new(forbidden_access_full_chain(
-                config, root, to_path,
-            )));
+            return Err(Box::new(forbidden_access_full_chain(config, root, to_path)));
         }
         let idx = tokens_to.iter().position(|(_, n)| n == nc).unwrap_or(0);
         let single = vec![required_to[idx].clone()];
         if decrypt_and_verify(ct, nc, &to_norm, &single).is_none() {
-            return Err(Box::new(forbidden_access_full_chain(
-                config, root, to_path,
-            )));
+            return Err(Box::new(forbidden_access_full_chain(config, root, to_path)));
         }
     }
 

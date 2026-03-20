@@ -6,7 +6,7 @@ use axum::{
     extract::Path,
     http::header,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Router,
 };
 use include_dir::{Dir, File};
@@ -15,10 +15,13 @@ use tower_http::cors::CorsLayer;
 use crate::handlers::{download_sharing, get_protected_mounts, list_roots, platform, ServerState};
 use crate::items_handler::{
     delete_items, get_items, get_items_content, get_items_preview, head_items, patch_items,
-    post_items,
+    post_content_grant, post_items,
 };
 use crate::search_handler::search;
 use sharing_core::Config;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
 /// 内嵌的共享页构建产物（由 build.rs 在 ui/ 下 npm build 生成）
 #[allow(dead_code)]
@@ -28,6 +31,7 @@ static WEB_DIST: Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/ui/dis
 pub fn create_router(config: Config) -> Router {
     let state = ServerState {
         config: config.clone(),
+        content_download_grants: Arc::new(Mutex::new(HashMap::new())),
     };
 
     Router::new()
@@ -48,6 +52,10 @@ pub fn create_router(config: Config) -> Router {
                 .delete(delete_items),
         )
         .route("/api/roots/:root/items/content", get(get_items_content))
+        .route(
+            "/api/roots/:root/items/content-grant",
+            post(post_content_grant),
+        )
         .route("/api/roots/:root/items/preview", get(get_items_preview))
         .route("/", get(redirect_to_share))
         .route("/share", get(serve_share_index))
