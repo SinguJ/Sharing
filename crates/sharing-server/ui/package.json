@@ -12,7 +12,7 @@
     "@primevue/themes": "^4.3.2",
     "dompurify": "^3.2.4",
     "highlight.js": "^11.11.1",
-    "markdown-it": "^14.1.0",
+    "markdown-it": "^14.2.0",
     "pdfjs-dist": "^4.10.38",
     "primeicons": "^7.0.0",
     "primevue": "^4.3.2",
