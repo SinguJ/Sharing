@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@primevue/themes": "^4.3.2",
-    "dompurify": "^3.2.4",
+    "dompurify": "^3.4.11",
     "highlight.js": "^11.11.1",
     "markdown-it": "^14.1.0",
     "pdfjs-dist": "^4.10.38",
